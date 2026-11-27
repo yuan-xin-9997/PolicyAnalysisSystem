@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 from policy_analysis.auth.models import PagePermission, User
-from policy_analysis.sources.models import CollectionRule, PolicyCategory, Source
+from policy_analysis.sources.models import CollectionRule, PolicyCategory, SeedUrl, Source
 from policy_analysis.tasks.models import CrawlTaskItem
 from policy_analysis.tasks.repository import TaskRepository
 from sqlalchemy import select
@@ -45,6 +45,28 @@ def rule_id(database_sessions: sessionmaker[Session]) -> int:
         database.add(rule)
         database.flush()
         return rule.id
+
+
+def test_task_snapshot_accepts_more_than_one_hundred_verified_seeds(
+    database_sessions: sessionmaker[Session],
+    rule_id: int,
+) -> None:
+    with database_sessions.begin() as database:
+        database.add_all(
+            SeedUrl(
+                rule_id=rule_id,
+                url=f"https://www.news.cn/politics/leaders/2026-01/01/c_{index:010d}.htm",
+                expected_title="国务院常务会议",
+                expected_published_date=date(2026, 1, 1),
+                is_verified=True,
+            )
+            for index in range(135)
+        )
+
+    task = TaskRepository(database_sessions).create_task(rule_id, "manual", {"kind": "manual"}, NOW)
+
+    snapshot = json.loads(task.request_snapshot_json)
+    assert len(snapshot["rule"]["seeds"]) == 135
 
 
 def csrf(client: TestClient) -> dict[str, str]:

@@ -46,6 +46,9 @@ _WEB_URL = re.compile(r"(?i)(?:https?:)?//[^\s\"'<>]+")
 _LOCAL_PATH = re.compile(r"(?m)(^|[=\s(:'\"])(/[^\r\n,;)'\"]*)")
 _MAX_DEPTH = 12
 _MAX_ITEMS = 100
+# 已核验种子清单可超过 100 条（国务院常务会议约 135 条），快照校验需与
+# TaskRuleSnapshot.seeds 的 10_000 上限保持一致；对象/日志仍使用较小上限。
+_MAX_SEQUENCE_ITEMS = 10_000
 _MAX_STRING = 4096
 _SCHEDULE_LOCK = RLock()
 
@@ -602,7 +605,9 @@ def _invalid_snapshot(value: Any, secrets: tuple[str, ...], depth: int = 0) -> b
                 return True
         return False
     if isinstance(value, (list, tuple)):
-        return len(value) > _MAX_ITEMS or any(_invalid_snapshot(item, secrets, depth + 1) for item in value)
+        return len(value) > _MAX_SEQUENCE_ITEMS or any(
+            _invalid_snapshot(item, secrets, depth + 1) for item in value
+        )
     if isinstance(value, str):
         return (
             len(value) > _MAX_STRING
