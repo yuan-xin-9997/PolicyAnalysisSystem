@@ -90,6 +90,7 @@ class ScenarioSpec:
     latest_date: date
     title_must_contain: tuple[str, ...]
     title_must_not_end_with: tuple[str, ...] = ("-新华网",)
+    discovery: dict[str, object] | None = None
 
 
 POLITBURO_SPEC = ScenarioSpec(
@@ -120,7 +121,34 @@ FINANCE_COUNCIL_SPEC = ScenarioSpec(
     title_must_contain=("中央财经委员会", "国家中长期经济社会发展战略若干重大问题"),
 )
 
-DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (POLITBURO_SPEC, FINANCE_COUNCIL_SPEC)
+STATE_COUNCIL_EXECUTIVE_SPEC = ScenarioSpec(
+    key="state_council_executive",
+    resource_name="xinhua_state_council_executive_seed_urls.json",
+    category_code="state_council_executive_meeting",
+    category_name="国务院常务会议",
+    category_description="新华社国务院常务会议通稿",
+    rule_name="国务院常务会议",
+    include_keywords=("国务院常务会议",),
+    history_years=5,
+    earliest_date=date(2021, 12, 1),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("国务院常务会议",),
+    # 国务院常务会议通稿固定出现在总理活动页；新华网 RSS 已下线，
+    # 仅保留栏目入口，避免每次任务都记录一个必然失败的发现入口。
+    discovery={
+        "rss_urls": [],
+        "channel_urls": [
+            "https://www.news.cn/politics/leaders/liqiang/hyhd.htm",
+            "https://www.news.cn/politics/leaders/index.htm",
+        ],
+    },
+)
+
+DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
+    POLITBURO_SPEC,
+    FINANCE_COUNCIL_SPEC,
+    STATE_COUNCIL_EXECUTIVE_SPEC,
+)
 DEFAULT_SCENARIO = POLITBURO_SPEC
 
 
@@ -247,7 +275,9 @@ def _ensure_rule(
             include_keywords_json=_encode_json(list(spec.include_keywords)),
             exclude_keywords_json=_encode_json(_DEFAULT_EXCLUDE_KEYWORDS),
             history_years=spec.history_years,
-            discovery_config_json=_encode_json(_DEFAULT_DISCOVERY),
+            discovery_config_json=_encode_json(
+                spec.discovery if spec.discovery is not None else _DEFAULT_DISCOVERY
+            ),
             is_active=True,
         )
         session.add(rule)

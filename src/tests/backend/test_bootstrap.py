@@ -25,6 +25,7 @@ from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
     _DEFAULT_ALLOWED_DOMAINS,
     FINANCE_COUNCIL_SPEC,
+    STATE_COUNCIL_EXECUTIVE_SPEC,
     bootstrap_default_catalog,
     load_seed_manifest,
 )
@@ -216,7 +217,7 @@ def test_default_first_startup_migrates_to_head_and_supports_long_chinese_search
     assert os.environ["POLICY_ANALYSIS_DATABASE__PATH"] == str(unrelated_database)
 
 
-def test_default_startup_bootstraps_both_default_scenarios(
+def test_default_startup_bootstraps_all_default_scenarios(
     tmp_path: Path,
 ) -> None:
     config_path, _database_path = _write_default_runtime_files(tmp_path)
@@ -237,6 +238,7 @@ def test_default_startup_bootstraps_both_default_scenarios(
         assert sorted(item["name"] for item in response.json()) == [
             "中央政治局会议",
             "中央财经委员会会议",
+            "国务院常务会议",
         ]
 
         with app.state.database_sessions() as database:
@@ -246,6 +248,9 @@ def test_default_startup_bootstraps_both_default_scenarios(
             finance_category = database.scalar(
                 select(PolicyCategory).where(PolicyCategory.code == "finance_council_meeting")
             )
+            state_council_category = database.scalar(
+                select(PolicyCategory).where(PolicyCategory.code == "state_council_executive_meeting")
+            )
             source = database.scalar(select(Source).where(Source.code == "xinhua"))
             politburo_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "中央政治局会议")
@@ -253,8 +258,12 @@ def test_default_startup_bootstraps_both_default_scenarios(
             finance_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "中央财经委员会会议")
             )
+            state_council_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "国务院常务会议")
+            )
             assert politburo_category is not None
             assert finance_category is not None
+            assert state_council_category is not None
             assert source is not None
             assert source.name == "新华网"
             assert politburo_rule is not None
@@ -263,6 +272,16 @@ def test_default_startup_bootstraps_both_default_scenarios(
             assert finance_rule is not None
             assert finance_rule.history_years == 9
             assert json.loads(finance_rule.include_keywords_json) == ["中央财经委员会"]
+            assert state_council_rule is not None
+            assert state_council_rule.history_years == 5
+            assert json.loads(state_council_rule.include_keywords_json) == ["国务院常务会议"]
+            assert json.loads(state_council_rule.discovery_config_json) == {
+                "rss_urls": [],
+                "channel_urls": [
+                    "https://www.news.cn/politics/leaders/liqiang/hyhd.htm",
+                    "https://www.news.cn/politics/leaders/index.htm",
+                ],
+            }
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == politburo_rule.id)
             ) == len(load_seed_manifest())
@@ -272,9 +291,12 @@ def test_default_startup_bootstraps_both_default_scenarios(
                 )
                 > 0
             )
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == state_council_rule.id)
+            ) == len(load_seed_manifest(spec=STATE_COUNCIL_EXECUTIVE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 2
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 3
 
 
 def test_bootstrap_merges_default_domains_into_existing_source(
@@ -295,7 +317,7 @@ def test_bootstrap_merges_default_domains_into_existing_source(
 
     results = bootstrap_default_catalog(database_sessions)
 
-    assert set(results) == {"politburo", "finance_council"}
+    assert set(results) == {"politburo", "finance_council", "state_council_executive"}
     with database_sessions() as database:
         source = database.scalar(select(Source).where(Source.code == "xinhua"))
         assert source is not None

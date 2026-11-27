@@ -375,6 +375,36 @@ def test_load_seed_manifest_supports_finance_council_scenario() -> None:
     assert max(dates) <= date(2026, 8, 1)
 
 
+def test_load_seed_manifest_supports_state_council_executive_scenario() -> None:
+    from policy_analysis.sources.bootstrap import (
+        STATE_COUNCIL_EXECUTIVE_SPEC,
+        load_seed_manifest,
+    )
+
+    entries = load_seed_manifest(spec=STATE_COUNCIL_EXECUTIVE_SPEC)
+
+    resource = resources.files(RESOURCE_PACKAGE).joinpath("xinhua_state_council_executive_seed_urls.json")
+    assert resource.is_file()
+    assert resource.read_bytes().endswith(b"\n")
+    assert len(entries) == 135
+    assert all(entry.is_verified for entry in entries)
+    assert all("国务院常务会议" in entry.expected_title for entry in entries)
+    assert entries[0].url == "https://www.news.cn/politics/leaders/2021-12/01/c_1128121740.htm"
+    assert entries[0].expected_title == "李克强主持召开国务院常务会议"
+    assert entries[0].expected_published_date == date(2021, 12, 1)
+    assert entries[-1].url == (
+        "https://www.news.cn/politics/leaders/20261127/a7c52bc55082444da343d42d738f28b8/c.html"
+    )
+    assert entries[-1].expected_title == "李强主持召开国务院常务会议"
+    assert entries[-1].expected_published_date == date(2026, 11, 27)
+    dates = [entry.expected_published_date for entry in entries]
+    assert dates == sorted(dates)
+    assert min(dates) >= date(2021, 12, 1)
+    assert max(dates) <= date(2026, 12, 31)
+    meeting_keys = [(entry.expected_title, entry.expected_published_date) for entry in entries]
+    assert len(meeting_keys) == len(set(meeting_keys))
+
+
 def test_host_allowlist_accepts_publisher_subdomains_and_rejects_others() -> None:
     from policy_analysis.sources.bootstrap import _host_allowed
 
