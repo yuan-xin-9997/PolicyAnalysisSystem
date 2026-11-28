@@ -4,7 +4,7 @@ import logging
 import os
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,6 +23,7 @@ from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
     _DEFAULT_ALLOWED_DOMAINS,
+    CSRC_PARTY_COMMITTEE_SPEC,
     FINANCE_COUNCIL_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     bootstrap_default_catalog,
@@ -235,6 +236,7 @@ def test_default_startup_bootstraps_all_default_scenarios(
         response = client.get("/api/v1/collection-rules")
         assert response.status_code == 200
         assert sorted(item["name"] for item in response.json()) == [
+            "中国证监会党委会会议",
             "中央政治局会议",
             "中央财经委员会会议",
             "国务院常务会议",
@@ -250,7 +252,11 @@ def test_default_startup_bootstraps_all_default_scenarios(
             state_council_category = database.scalar(
                 select(PolicyCategory).where(PolicyCategory.code == "state_council_executive_meeting")
             )
+            csrc_category = database.scalar(
+                select(PolicyCategory).where(PolicyCategory.code == "csrc_party_committee_meeting")
+            )
             source = database.scalar(select(Source).where(Source.code == "xinhua"))
+            csrc_source = database.scalar(select(Source).where(Source.code == "csrc"))
             politburo_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "中央政治局会议")
             )
@@ -260,11 +266,22 @@ def test_default_startup_bootstraps_all_default_scenarios(
             state_council_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "国务院常务会议")
             )
+            csrc_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中国证监会党委会会议")
+            )
             assert politburo_category is not None
             assert finance_category is not None
             assert state_council_category is not None
+            assert csrc_category is not None
             assert source is not None
             assert source.name == "新华网"
+            assert csrc_source is not None
+            assert csrc_source.name == "中国证监会"
+            assert csrc_source.adapter_type == "csrc"
+            assert set(json.loads(csrc_source.allowed_domains_json)) == {
+                "csrc.gov.cn",
+                "www.csrc.gov.cn",
+            }
             assert politburo_rule is not None
             assert politburo_rule.history_years == 5
             assert json.loads(politburo_rule.include_keywords_json) == ["中共中央政治局召开会议"]
@@ -281,6 +298,21 @@ def test_default_startup_bootstraps_all_default_scenarios(
                     "https://www.news.cn/politics/leaders/index.htm",
                 ],
             }
+            assert csrc_rule is not None
+            assert csrc_rule.history_years == 10
+            assert csrc_rule.source_id == csrc_source.id
+            assert csrc_rule.trigger_mode == "schedule"
+            assert csrc_rule.cron_expression == "30 10 * * *"
+            assert csrc_rule.schedule_enabled is True
+            assert json.loads(csrc_rule.include_keywords_json) == [
+                "中国证监会党委",
+                "证监会党委",
+                "中国证监会传达",
+                "证监会传达",
+                "中国证监会召开党委",
+                "证监会召开党委",
+            ]
+            assert json.loads(csrc_rule.discovery_config_json)["channel_fetch_mode"] == "http"
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == politburo_rule.id)
             ) == len(load_seed_manifest())
@@ -293,9 +325,26 @@ def test_default_startup_bootstraps_all_default_scenarios(
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == state_council_rule.id)
             ) == len(load_seed_manifest(spec=STATE_COUNCIL_EXECUTIVE_SPEC))
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == csrc_rule.id)
+            ) == len(load_seed_manifest(spec=CSRC_PARTY_COMMITTEE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 3
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 4
+
+
+def test_csrc_manifest_contains_target_article_and_ten_year_history() -> None:
+    entries = load_seed_manifest(spec=CSRC_PARTY_COMMITTEE_SPEC)
+
+    target = next(
+        entry
+        for entry in entries
+        if entry.url == "https://www.csrc.gov.cn/csrc/c100028/c7673674/content.shtml"
+    )
+    assert target.expected_title == "中国证监会传达学习贯彻国务院常务会议精神"
+    assert target.expected_published_date == date(2026, 11, 27)
+    assert len(entries) >= 30
+    assert min(entry.expected_published_date for entry in entries) >= date(2016, 11, 28)
 
 
 def test_bootstrap_merges_default_domains_into_existing_source(
@@ -316,7 +365,12 @@ def test_bootstrap_merges_default_domains_into_existing_source(
 
     results = bootstrap_default_catalog(database_sessions)
 
-    assert set(results) == {"politburo", "finance_council", "state_council_executive"}
+    assert set(results) == {
+        "politburo",
+        "finance_council",
+        "state_council_executive",
+        "csrc_party_committee",
+    }
     with database_sessions() as database:
         source = database.scalar(select(Source).where(Source.code == "xinhua"))
         assert source is not None

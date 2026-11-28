@@ -1,0 +1,182 @@
+[
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001541/content.shtml",
+    "expected_title": "证监会党委召开会议学习贯彻习近平总书记重要讲话精神",
+    "expected_published_date": "2017-05-03",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001488/content.shtml",
+    "expected_title": "证监会党委传达学习全国金融工作会议精神",
+    "expected_published_date": "2017-07-18",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001297/content.shtml",
+    "expected_title": "中国证监会党委传达学习习近平总书记在中央政治局第五次集体学习和纪念马克思诞辰200周年大会上的重要讲话精神",
+    "expected_published_date": "2018-05-09",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001283/content.shtml",
+    "expected_title": "中国证监会党委传达学习全国生态环境保护大会精神",
+    "expected_published_date": "2018-05-21",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001108/content.shtml",
+    "expected_title": "证监会党委认真学习习近平总书记在庆祝改革开放40周年大会上的重要讲话",
+    "expected_published_date": "2018-12-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001103/content.shtml",
+    "expected_title": "证监会党委传达学习中央经济工作会议精神",
+    "expected_published_date": "2018-12-24",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1001050/content.shtml",
+    "expected_title": "证监会党委传达学习贯彻习近平总书记在中央政治局第十三次集体学习时的重要讲话精神 研究资本市场贯彻落实工作",
+    "expected_published_date": "2019-03-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1000895/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻党的十九届四中全会精神",
+    "expected_published_date": "2019-11-04",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1000770/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻全国两会精神",
+    "expected_published_date": "2020-06-01",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c1556046/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻党的十九届六中全会精神",
+    "expected_published_date": "2021-11-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c2352861/content.shtml",
+    "expected_title": "证监会传达贯彻国务院金融委专题会议精神",
+    "expected_published_date": "2022-04-22",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7315937/content.shtml",
+    "expected_title": "证监会党委召开会议传达贯彻习近平总书记重要讲话和全国两会精神",
+    "expected_published_date": "2023-03-16",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7400968/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻习近平新时代中国特色社会主义思想主题教育工作会议精神",
+    "expected_published_date": "2023-04-08",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c106311/c7401629/content.shtml",
+    "expected_title": "中国证监会党委召开学习贯彻习近平新时代中国特色社会主义思想主题教育动员部署会",
+    "expected_published_date": "2023-04-11",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7430542/content.shtml",
+    "expected_title": "中国证监会党委召开学习贯彻习近平新时代中国特色社会主义思想主题教育总结会议",
+    "expected_published_date": "2023-09-06",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7457288/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻二十届中央纪委三次全会精神",
+    "expected_published_date": "2024-01-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7458951/content.shtml",
+    "expected_title": "中国证监会召开党委扩大会议传达学习贯彻省部级主要领导干部研讨班精神",
+    "expected_published_date": "2024-01-23",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7467530/content.shtml",
+    "expected_title": "证监会党委召开会议传达贯彻习近平总书记重要讲话和全国两会精神",
+    "expected_published_date": "2024-03-13",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7495396/content.shtml",
+    "expected_title": "中国证监会党委传达贯彻党的二十届三中全会精神",
+    "expected_published_date": "2024-07-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7509303/content.shtml",
+    "expected_title": "中国证监会召开党委（扩大）会深入学习贯彻中央政治局会议精神",
+    "expected_published_date": "2024-09-27",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7540622/content.shtml",
+    "expected_title": "证监会党委传达学习习近平总书记在民营企业座谈会上的重要讲话精神",
+    "expected_published_date": "2025-02-21",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7543648/content.shtml",
+    "expected_title": "证监会党委传达学习习近平总书记重要讲话精神和全国两会精神",
+    "expected_published_date": "2025-03-11",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7568430/content.shtml",
+    "expected_title": "中国证监会党委传达学习习近平同志在闽金融论述与实践启示",
+    "expected_published_date": "2025-07-02",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7584414/content.shtml",
+    "expected_title": "中国证监会党委召开深入贯彻中央八项规定精神学习教育总结会议",
+    "expected_published_date": "2025-09-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7590923/content.shtml",
+    "expected_title": "中国证监会党委传达贯彻党的二十届四中全会精神",
+    "expected_published_date": "2025-10-24",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7601960/content.shtml",
+    "expected_title": "中国证监会党委传达学习贯彻中央经济工作会议精神",
+    "expected_published_date": "2025-12-15",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7617175/content.shtml",
+    "expected_title": "中国证监会党委部署启动树立和践行正确政绩观学习教育",
+    "expected_published_date": "2026-02-28",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7619894/content.shtml",
+    "expected_title": "中国证监会党委传达学习习近平总书记重要讲话精神和全国两会精神",
+    "expected_published_date": "2026-03-13",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7667579/content.shtml",
+    "expected_title": "中国证监会党委传达贯彻党的二十届五中全会精神",
+    "expected_published_date": "2026-10-30",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.csrc.gov.cn/csrc/c100028/c7673674/content.shtml",
+    "expected_title": "中国证监会传达学习贯彻国务院常务会议精神",
+    "expected_published_date": "2026-11-27",
+    "is_verified": true
+  }
+]

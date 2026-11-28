@@ -120,12 +120,12 @@ def test_rule_writes_use_existing_service(admin_client, database_sessions):
         "Idempotency-Key": "create-rule",
         "X-Confirm-Operation": "true",
     }
-    sources = admin_client.get("/api/v1/sources", headers=headers).json()
-    categories = admin_client.get("/api/v1/policy-categories", headers=headers).json()
+    assert admin_client.get("/api/v1/sources", headers=headers).status_code == 200
+    assert admin_client.get("/api/v1/policy-categories", headers=headers).status_code == 200
     payload = {
         "name": "AI 验收手工规则",
-        "source_code": sources[0]["code"],
-        "category_code": categories[0]["code"],
+        "source_code": "xinhua",
+        "category_code": "politburo_meeting",
         "include_keywords": ["发展"],
         "discovery": {"channel_urls": ["https://www.news.cn/politics/"]},
         "is_active": False,

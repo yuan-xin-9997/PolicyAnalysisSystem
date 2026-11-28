@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.collectors.base import DiscoveredLink, ExtractedArticle, WebFetchClientError
+from policy_analysis.collectors.csrc import CsrcCollector
 from policy_analysis.collectors.xinhua import XinhuaCollector
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService, PolicyWriteError
@@ -267,7 +268,7 @@ class TaskRunner:
 
     def _paragraph_body(
         self,
-        collector: XinhuaCollector,
+        collector: XinhuaCollector | CsrcCollector,
         url: str,
         fallback: str,
         task_id: int,
@@ -302,10 +303,14 @@ class TaskRunner:
             return fallback
         return body
 
-    def _build_collector(self, config: _RunConfig) -> XinhuaCollector:
-        if config.adapter_type != "xinhua":
+    def _build_collector(self, config: _RunConfig) -> XinhuaCollector | CsrcCollector:
+        collector_type = {
+            "xinhua": XinhuaCollector,
+            "csrc": CsrcCollector,
+        }.get(config.adapter_type)
+        if collector_type is None:
             raise ValueError("ADAPTER_UNSUPPORTED")
-        return XinhuaCollector(
+        return collector_type(
             set(config.allowed_domains),
             config.include_keywords,
             config.exclude_keywords,
@@ -314,7 +319,7 @@ class TaskRunner:
 
     def _candidates(
         self,
-        collector: XinhuaCollector,
+        collector: XinhuaCollector | CsrcCollector,
         discovery: DiscoveryConfig,
         seeds: list[object],
         lower: date,
@@ -410,7 +415,7 @@ def _extract_html_links(value: str) -> list[dict[str, str]]:
 
 
 def _merge_links(
-    ordered: dict[str, _Candidate], links: list[DiscoveredLink], collector: XinhuaCollector
+    ordered: dict[str, _Candidate], links: list[DiscoveredLink], collector: XinhuaCollector | CsrcCollector
 ) -> None:
     for link in links:
         canonical = collector.canonicalize(link.url)

@@ -957,3 +957,89 @@ def test_discovery_config_rejects_unknown_channel_fetch_mode() -> None:
         )
     config = DiscoveryConfig.model_validate({"rss_urls": [], "channel_urls": ["https://www.news.cn/channel"]})
     assert config.channel_fetch_mode == "auto"
+
+
+def test_runner_uses_csrc_adapter_for_party_committee_seed(task_db) -> None:
+    url = "https://www.csrc.gov.cn/csrc/c100028/c7673674/content.shtml"
+    title = "中国证监会传达学习贯彻国务院常务会议精神"
+    content = (
+        f"{title}_中国证券监督管理委员会 当前位置： 首页>新闻发布>证监会要闻 "
+        f"{title} 日期：2026-11-27 来源：证监会 分享到： QQ空间 豆瓣网 【字号： 大 中 小】 "
+        "11月27日，中国证监会党委书记、主席吴清主持召开党委（扩大）会议，"
+        "传达学习上午国务院常务会议精神，研究部署贯彻落实举措。"
+        "会议强调，要坚持目标导向、问题导向，落实落细各项存量政策。"
+        "中国证监会党委班子成员参加会议。"
+    )
+    later = datetime(2026, 11, 28, 20, 30, tzinfo=SHANGHAI)
+    with task_db.begin() as db:
+        source = Source(
+            code="csrc",
+            name="中国证监会",
+            organization="中国证券监督管理委员会",
+            base_url="https://www.csrc.gov.cn/",
+            adapter_type="csrc",
+            allowed_domains_json='["csrc.gov.cn","www.csrc.gov.cn"]',
+            is_active=True,
+        )
+        category = PolicyCategory(
+            code="csrc_party_committee_meeting",
+            name="中国证监会党委会会议",
+            is_active=True,
+        )
+        db.add_all([source, category])
+        db.flush()
+        rule = CollectionRule(
+            source_id=source.id,
+            category_id=category.id,
+            name="中国证监会党委会会议",
+            include_keywords_json=json.dumps(
+                ["中国证监会党委", "证监会党委", "中国证监会传达", "证监会传达"],
+                ensure_ascii=False,
+            ),
+            exclude_keywords_json='["视频"]',
+            history_years=10,
+            discovery_config_json='{"rss_urls":["https://www.csrc.gov.cn/rss.xml"],"channel_urls":[]}',
+            is_active=True,
+            created_at=later,
+            updated_at=later,
+        )
+        db.add(rule)
+        db.flush()
+        db.add(
+            SeedUrl(
+                rule_id=rule.id,
+                url=url,
+                is_verified=True,
+                expected_title=title,
+                expected_published_date=date(2026, 11, 27),
+            )
+        )
+        task = CrawlTask(
+            rule_id=rule.id,
+            trigger_type="manual",
+            status="pending",
+            request_snapshot_json="{}",
+        )
+        db.add(task)
+        db.flush()
+        task_id = task.id
+
+    fetch = FakeWebFetch(
+        task_db,
+        {url: ExtractedArticle("req", "artifact", "政府网站年度报表", content, "", "")},
+    )
+    result = TaskRunner(
+        task_db,
+        fetch,
+        PolicyService(task_db, now=lambda: later),
+        now=lambda: later,
+        minimum_content_chars=20,
+    ).run(task_id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        policy = db.scalar(select(Policy).where(Policy.canonical_url == url))
+        assert policy is not None
+        assert policy.title == title
+        assert policy.occurred_on == date(2026, 11, 27)
+        assert "国务院常务会议精神" in policy.content_text

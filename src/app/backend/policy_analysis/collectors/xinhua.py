@@ -95,6 +95,7 @@ _ARTICLE_CONTAINER_CLASSES = frozenset(
         "article-body",
         "detail-content",
         "detail_content",
+        "detail-news",
         "art_content",
     }
 )

@@ -39,6 +39,7 @@ _ALLOWED_BASE_DOMAINS = frozenset(
         "xinhuanet.com",
         "people.com.cn",
         "cctv.com",
+        "csrc.gov.cn",
     }
 )
 
@@ -91,6 +92,16 @@ class ScenarioSpec:
     title_must_contain: tuple[str, ...]
     title_must_not_end_with: tuple[str, ...] = ("-新华网",)
     discovery: dict[str, object] | None = None
+    source_code: str = _DEFAULT_SOURCE_CODE
+    source_name: str = _DEFAULT_SOURCE_NAME
+    source_organization: str = _DEFAULT_SOURCE_ORGANIZATION
+    source_base_url: str = _DEFAULT_SOURCE_BASE_URL
+    adapter_type: str = _DEFAULT_SOURCE_ADAPTER
+    allowed_domains: tuple[str, ...] = tuple(_DEFAULT_ALLOWED_DOMAINS)
+    requires_url_date: bool = True
+    trigger_mode: str = "manual"
+    cron_expression: str | None = None
+    schedule_enabled: bool = False
 
 
 POLITBURO_SPEC = ScenarioSpec(
@@ -144,10 +155,51 @@ STATE_COUNCIL_EXECUTIVE_SPEC = ScenarioSpec(
     },
 )
 
+CSRC_PARTY_COMMITTEE_SPEC = ScenarioSpec(
+    key="csrc_party_committee",
+    resource_name="csrc_party_committee_seed_urls.json",
+    category_code="csrc_party_committee_meeting",
+    category_name="中国证监会党委会会议",
+    category_description="中国证监会党委会会议通稿（证监会官网）",
+    rule_name="中国证监会党委会会议",
+    include_keywords=(
+        "中国证监会党委",
+        "证监会党委",
+        "中国证监会传达",
+        "证监会传达",
+        "中国证监会召开党委",
+        "证监会召开党委",
+    ),
+    history_years=10,
+    earliest_date=date(2016, 11, 28),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("证监会",),
+    source_code="csrc",
+    source_name="中国证监会",
+    source_organization="中国证券监督管理委员会",
+    source_base_url="https://www.csrc.gov.cn/",
+    adapter_type="csrc",
+    allowed_domains=("csrc.gov.cn", "www.csrc.gov.cn"),
+    requires_url_date=False,
+    trigger_mode="schedule",
+    cron_expression="30 10 * * *",
+    schedule_enabled=True,
+    discovery={
+        "rss_urls": [],
+        "channel_urls": [
+            "https://www.csrc.gov.cn/guestweb4/s?searchWord=%E4%B8%AD%E5%9B%BD%E8%AF%81%E7%9B%91%E4%BC%9A%E5%85%9A%E5%A7%94&uc=1&siteCode=bm56000001&column=%E5%85%A8%E9%83%A8&pageNum=0&pageSize=10",
+            "https://www.csrc.gov.cn/guestweb4/s?searchWord=%E4%B8%AD%E5%9B%BD%E8%AF%81%E7%9B%91%E4%BC%9A%E4%BC%A0%E8%BE%BE%E5%AD%A6%E4%B9%A0&uc=1&siteCode=bm56000001&column=%E5%85%A8%E9%83%A8&pageNum=0&pageSize=10",
+            "https://www.csrc.gov.cn/guestweb4/s?searchWord=%E8%AF%81%E7%9B%91%E4%BC%9A%E5%85%9A%E5%A7%94&uc=1&siteCode=bm56000001&column=%E5%85%A8%E9%83%A8&pageNum=0&pageSize=10",
+        ],
+        "channel_fetch_mode": "http",
+    },
+)
+
 DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
     POLITBURO_SPEC,
     FINANCE_COUNCIL_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
+    CSRC_PARTY_COMMITTEE_SPEC,
 )
 DEFAULT_SCENARIO = POLITBURO_SPEC
 
@@ -192,7 +244,7 @@ def bootstrap_default_catalog(sessions: sessionmaker[Session]) -> dict[str, Seed
     for spec in DEFAULT_SCENARIOS:
         with sessions.begin() as session:
             category = _ensure_category(session, spec)
-            source = _ensure_default_source(session)
+            source = _ensure_source(session, spec)
             session.flush()
             rule = _ensure_rule(session, source, category, spec)
             session.flush()
@@ -221,25 +273,25 @@ def _ensure_category(session: Session, spec: ScenarioSpec) -> PolicyCategory:
     return category
 
 
-def _ensure_default_source(session: Session) -> Source:
-    source = session.scalar(select(Source).where(Source.code == _DEFAULT_SOURCE_CODE))
+def _ensure_source(session: Session, spec: ScenarioSpec) -> Source:
+    source = session.scalar(select(Source).where(Source.code == spec.source_code))
     if source is None:
         source = Source(
-            code=_DEFAULT_SOURCE_CODE,
-            name=_DEFAULT_SOURCE_NAME,
-            organization=_DEFAULT_SOURCE_ORGANIZATION,
-            base_url=_DEFAULT_SOURCE_BASE_URL,
-            adapter_type=_DEFAULT_SOURCE_ADAPTER,
-            allowed_domains_json=_encode_json(_DEFAULT_ALLOWED_DOMAINS),
+            code=spec.source_code,
+            name=spec.source_name,
+            organization=spec.source_organization,
+            base_url=spec.source_base_url,
+            adapter_type=spec.adapter_type,
+            allowed_domains_json=_encode_json(list(spec.allowed_domains)),
             is_active=True,
         )
         session.add(source)
         return source
-    _widen_default_allowed_domains(source)
+    _merge_allowed_domains(source, spec.allowed_domains)
     return source
 
 
-def _widen_default_allowed_domains(source: Source) -> None:
+def _merge_allowed_domains(source: Source, domains: tuple[str, ...]) -> None:
     """Merge default domains missing from an existing source row.
 
     Sources created before a whitelist expansion keep their stored domains
@@ -253,7 +305,7 @@ def _widen_default_allowed_domains(source: Source) -> None:
         return
     if not isinstance(stored, list) or any(not isinstance(item, str) for item in stored):
         return
-    merged = list(dict.fromkeys([*stored, *_DEFAULT_ALLOWED_DOMAINS]))
+    merged = list(dict.fromkeys([*stored, *domains]))
     if merged != stored:
         source.allowed_domains_json = _encode_json(merged)
 
@@ -278,6 +330,9 @@ def _ensure_rule(
             discovery_config_json=_encode_json(
                 spec.discovery if spec.discovery is not None else _DEFAULT_DISCOVERY
             ),
+            trigger_mode=spec.trigger_mode,
+            cron_expression=spec.cron_expression,
+            schedule_enabled=spec.schedule_enabled,
             is_active=True,
         )
         session.add(rule)
@@ -336,7 +391,7 @@ def _validate_entries(entries: list[SeedUrlImport], spec: ScenarioSpec) -> None:
             or any(entry.expected_title.endswith(suffix) for suffix in spec.title_must_not_end_with)
             or entry.is_verified is not True
             or not spec.earliest_date <= entry.expected_published_date <= spec.latest_date
-            or _url_date(canonical) != entry.expected_published_date
+            or (spec.requires_url_date and _url_date(canonical) != entry.expected_published_date)
         ):
             raise ValueError("invalid manifest entry")
         keys.append((entry.expected_published_date, entry.url))

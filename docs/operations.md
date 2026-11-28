@@ -231,10 +231,13 @@ python scripts/reclean_policy_content.py --refetch               # 重抓 HTML �
 | `politburo` | 中央政治局会议 | 中央政治局会议 | 5 年 | `collectors/resources/xinhua_politburo_seed_urls.json` |
 | `finance_council` | 中央财经委员会会议 | 中央财经委员会会议 | 9 年 | `collectors/resources/xinhua_finance_council_seed_urls.json` |
 | `state_council_executive` | 国务院常务会议 | 国务院常务会议 | 5 年 | `collectors/resources/xinhua_state_council_executive_seed_urls.json` |
+| `csrc_party_committee` | 中国证监会党委会会议 | 中国证监会党委会会议 | 10 年 | `collectors/resources/csrc_party_committee_seed_urls.json` |
 
 中央财经委员会种子清单现收录 15 条已核验通稿 URL（2018-04-02 第一次至 2025-07-01 二十届第六次，覆盖新华网 `xinhuanet.com`、`news.cn` 与人民网 `people.com.cn` 域名形态）。其中十九届第七次会议补充收录人民网发布的《习近平：国家中长期经济社会发展战略若干重大问题》，该文末尾标明为 2020-04-10 在中央财经委员会第七次会议上的讲话。未收录的 2 次会议（二十届第三/五次）经多渠道核实暂未发现公开发布通稿，按"无法核实的不入清单"原则跳过，后续如公开发布可由 RSS 发现机制自动补采。
 
 国务院常务会议种子清单现收录 135 条已核验通稿 URL（2021-12-01 至 2026-11-27，覆盖李克强任内最后阶段与李强任内公开发布的通稿）。2025-06-27 的页面发布日期为 2025-07-05，与 URL 日期不一致，按"无法核实的不入清单"原则未收录。该场景的发现入口配置为总理活动页 `https://www.news.cn/politics/leaders/liqiang/hyhd.htm` 与领导人栏目页 `https://www.news.cn/politics/leaders/index.htm`；新华网 RSS 已失效，因此不配置 RSS 入口，避免每次任务都记录必然失败的发现项。
+
+中国证监会党委会会议种子清单现收录 30 条已核验通稿 URL（2017-05-03 至 2026-11-27），包括 2026-11-27 的《中国证监会传达学习贯彻国务院常务会议精神》。证监会官网 URL 形如 `/csrc/c100028/c7673674/content.shtml`，路径不含日期，因此该场景使用独立的 `csrc` 适配器，按页面可见的“日期：YYYY-MM-DD”行解析发布日期、种子标题取自页面 `ArticleTitle`，而不要求 URL 日期。增量发现使用证监会官网搜索页（`guestweb4/s`）的 HTTP 结果页，按“中国证监会党委”“中国证监会传达学习”“证监会党委”等关键词提取链接；规则每日 10:30 调度。
 
 种子清单的离线校验：
 
@@ -254,6 +257,7 @@ python scripts/validate_seed_manifest.py
 | `news.cn`、`xinhuanet.com` | 新华网及子域（中央政治局会议、中央财经委员会会议与国务院常务会议的主源） |
 | `people.com.cn` | 人民日报（politics.people.com.cn / finance.people.com.cn 等子域） |
 | `cctv.com` | 央视新闻（news.cctv.com / jingji.cctv.com / tv.cctv.com 等子域） |
+| `csrc.gov.cn` | 中国证监会官网（`www.csrc.gov.cn` 及其子域） |
 
 种子清单 URL 校验（`bootstrap.py:_host_allowed`）对以上基域名做后缀匹配：主机名等于基域名或以 `.基域名` 结尾均接受（覆盖 `www.` / 频道子域），形如 `news.cn.evil.example`、`notpeople.com.cn` 的伪装域名会被拒绝。`m.people.cn`（注意是 `.cn` 而非 `.com.cn`）不在白名单内。
 
