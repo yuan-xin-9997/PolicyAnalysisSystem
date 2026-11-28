@@ -299,6 +299,7 @@ function sortButtonLabel(label: string, sortBy: PolicyQueryForm['sortBy']): stri
           <th>标题</th>
           <th>发布部门</th>
           <th>类别</th>
+          <th>发生时间</th>
           <th :aria-sort="sortAria('published_at')">
             <button
               type="button"
@@ -337,6 +338,7 @@ function sortButtonLabel(label: string, sortBy: PolicyQueryForm['sortBy']): stri
           </td>
           <td>{{ policy.publisher }}</td>
           <td>{{ policy.category.name }}</td>
+          <td>{{ policy.occurred_on }}</td>
           <td>{{ formatBeijingTime(policy.published_at) }}</td>
           <td>{{ formatBeijingTime(policy.last_crawled_at) }}</td>
           <td>{{ policy.source.name }}</td>

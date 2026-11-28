@@ -291,7 +291,8 @@ Cookie 只保存不可预测的会话令牌，数据库只保存令牌哈希。
 - `title`
 - `canonical_url`
 - `publisher`
-- `published_at`
+- `occurred_on`（会议召开/文件发布日期）
+- `published_at`（网页文章发布时间）
 - `content_text`
 - `content_hash`
 - `webfetch_artifact_id`
@@ -299,11 +300,14 @@ Cookie 只保存不可预测的会话令牌，数据库只保存令牌哈希。
 - `last_crawled_at`
 - `created_at`
 - `updated_at`
+- `merged_into_policy_id`（历史重复行指向 canonical；列表/搜索/时间轴/筛选排除）
 
 约束与索引：
 
 - `source_id + canonical_url` 唯一；
 - `source_id + content_hash` 建立索引，用于识别不同 URL 的同内容稿件；
+- `category_id + occurred_on` 建立索引，用于同事件候选查询；
+- `merged_into_policy_id` 建立索引；
 - `published_at`、`last_crawled_at`、`publisher` 和 `category_id` 建立检索索引；
 - 标题和正文首期使用 SQLite FTS5 支持关键词检索。
 
@@ -438,8 +442,11 @@ PolicyAnalysisSystem 保存标准化正文、内容哈希和 WebFetch artifact I
 1. 任务内规范化 URL 去重；
 2. 数据库按 `source_id + canonical_url` 去重；
 3. 按内容哈希识别不同 URL 的同内容稿件；
-4. 同 URL、同哈希只更新 `last_crawled_at`；
-5. 同 URL、不同哈希先写入 `policy_revisions`，再更新当前正文。
+4. 同类别 + 同 `occurred_on` + 同事件签名视为同一会议/文件：短消息与完整通稿、全文与摘要自动合并，保留来源优先级更高、正文更完整的 canonical；
+5. 同 URL、同哈希只更新 `last_crawled_at`；
+6. 同 URL、不同哈希先写入 `policy_revisions`，再更新当前正文。
+
+事件签名由 `policies/occurrence.py` 生成：会议标题取到第一个「会议/全会」，文件标题取《…》主题或去掉发文机关后的标题余部，其余使用规范化全标题。存量重复行通过 `merged_into_policy_id` 标记并保留审计数据，由维护脚本 `scripts/backfill_policy_occurrence_and_merge.py` 补齐 `occurred_on` 并合并。
 
 ### 7.5 任务执行
 

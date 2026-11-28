@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
 
@@ -200,6 +200,7 @@ class PolicyListItem(StrictModel):
     title: str
     canonical_url: str
     publisher: str
+    occurred_on: date
     category: PolicyReferenceRead
     source: PolicyReferenceRead
     published_at: datetime

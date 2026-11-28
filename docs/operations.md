@@ -133,6 +133,7 @@ npm --prefix src/app/frontend run test:e2e
 - “标题关键词”仅在政策标题中执行包含匹配；
 - “正文全文检索”使用 SQLite FTS5 trigram 索引查询政策正文，一至二字短词使用安全的字面包含匹配；
 - 发布部门、政策类别和政策来源使用数据库中已有政策派生的下拉选项，不需要手工输入 ID；
+- 发生时间表示会议召开或政策文件发布的日期，发布时间表示网页文章时间；两列同时展示；
 - 发布时间与最近抓取时间支持升序、降序切换，并明确显示“最早优先”或“最新优先”；
 - 所有筛选、分页和排序状态写入 URL，可通过刷新或分享链接恢复；
 - 政策详情以纯文本显示正文，按换行/空行切分为段落分段渲染并对每段首行缩进两个汉字宽度，不解析或执行抓取内容中的 HTML；正文段落结构来自抓取 HTML 的 `<p>` 元素（见下节），存量无换行正文安全兜底为单段渲染。
@@ -242,7 +243,7 @@ python scripts/validate_seed_manifest.py
 # 并以状态码 0 退出；任一场景无效则输出对应场景的错误并以状态码 1 退出。
 ```
 
-### 来源白名单与跨源同一会议去重
+### 来源白名单与同一会议去重
 
 采集场景的 `Source.allowed_domains`（首次启动由 `bootstrap.py` 写入）默认接受以下域名集合：
 
@@ -254,7 +255,23 @@ python scripts/validate_seed_manifest.py
 
 种子清单 URL 校验（`bootstrap.py:_host_allowed`）对以上基域名做后缀匹配：主机名等于基域名或以 `.基域名` 结尾均接受（覆盖 `www.` / 频道子域），形如 `news.cn.evil.example`、`notpeople.com.cn` 的伪装域名会被拒绝。`m.people.cn`（注意是 `.cn` 而非 `.com.cn`）不在白名单内。
 
-当同一场会议（例如「中央财经委员会第十次会议」）被多个来源同步发稿或转载时，跨源去重在 `PolicyService._upsert` 中通过 `(category_id, title, published_date_in_beijing)` 三元组判定为同一会议，运行时只会在 `policies` 表落一条记录。源优先级（`policies/service.py:_source_priority`）按"权威度"从高到低硬编码：
+### 同一会议 / 同一文件的合并
+
+`policies` 一行代表一个会议或一份文件，而不是一个网页。运行时按以下顺序判定：
+
+1. 同一来源、同一 `canonical_url`：作为同一篇文章更新，正文变化写入 `PolicyRevision`；
+2. 同一来源、同一 `content_hash` 但不同 URL：视为转载，返回 `duplicate`；
+3. 同一类别、同一 `occurred_on`（发生日期）且事件签名相同：视为同一会议/文件，保留一份 canonical policy，其余返回 `duplicate` 或升级 canonical。
+
+事件签名（`policies/occurrence.py`）：
+
+- 会议类标题去掉 `新华社消息丨`、`受权发布丨`、`-新华网` 等装饰后，取到第一个 `会议`/`全会` 为止；因此短消息与完整通稿、带副标题与不带副标题的同一会议会匹配；
+- 中央文件类标题优先取 `《…》` 中的文件主题，其次去掉发文机关和“印发/发布”等前缀，例如《关于发展新质生产力的意见》的全文与摘要会匹配；
+- 其他标题使用规范化后的完整标题精确匹配。
+
+发生日期优先从正文导语中“召开/主持/举行”前的日期解析；没有时使用导语日期电头，最后回退到北京时间发布日。这样即使通稿在会议次日发布，也能按会议实际日期合并。
+
+canonical 选择按“来源优先级 → 正文长度 → 更早发布时间 → 更小 ID”排序。来源优先级（`policies/service.py:_source_priority`）从高到低：
 
 | 来源 | 优先级 |
 | --- | --- |
@@ -263,10 +280,18 @@ python scripts/validate_seed_manifest.py
 | `cctv.com` | 1 |
 | 其他 | 0 |
 
-升级语义：
+升级与合并语义：
 
-- 新源优先级 **高于** 已存源时，把已存 policy 整体升级为新源（`source_id` / `canonical_url` / `publisher` / `content_text` / `content_hash` / `webfetch_artifact_id` / `last_crawled_at` 全部覆盖，旧 `content_text` 写入 `PolicyRevision`），返回 `outcome="updated"`；
-- 新源优先级 **不高于** 已存源时，只标 `outcome="duplicate"`，已存 policy 不动；
-- 同源 + 相同 `(source_id, canonical_url)` 或 `(source_id, content_hash)` 时仍走原有的 source-scoped dedup，不受跨源检查影响。
+- 新记录更优时，把 canonical policy 整体升级（`source_id` / `canonical_url` / `title` / `publisher` / `occurred_on` / `published_at` / 正文 / 指纹 / artifact 全部覆盖），旧正文写入 `PolicyRevision`，返回 `outcome="updated"`；
+- 新记录不更优时只返回 `outcome="duplicate"`，canonical 不动；
+- 历史上已存在的重复行通过 `merged_into_policy_id` 指向 canonical，列表、搜索、时间轴和筛选只读取未合并行；行、原始 URL、任务项和修订仍保留；
+- 访问已合并行的详情时自动解析到 canonical。
 
-标题匹配为严格相等（不做"（受权发布）"等公共前后缀归一化），`published_at` 统一以 `Asia/Shanghai` 时区对齐到日期。配套索引 `ix_policies_category_title_published` 由迁移 `0005` 创建，仅服务跨源 dedup 检索，不替代原有的 `uq_policies_source_canonical_url` 与 `ix_policies_source_content_hash`。
+存量数据可用以下脚本补齐发生时间并合并（默认 dry-run，`--apply` 写库，幂等）：
+
+```bash
+python scripts/backfill_policy_occurrence_and_merge.py
+python scripts/backfill_policy_occurrence_and_merge.py --apply
+```
+
+迁移 `0009` 新增 `occurred_on`、`merged_into_policy_id` 及索引；`published_at` 仍以 `Asia/Shanghai` 对齐日期用于展示和原有发布时间筛选。`ix_policies_category_occurred_on` 服务事件候选查询；原 `ix_policies_category_title_published` 保留兼容。

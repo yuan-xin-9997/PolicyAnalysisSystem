@@ -19,7 +19,6 @@ from policy_analysis.auth.service import AuthService, UserSyncService
 from policy_analysis.core.database import build_engine, session_factory
 from policy_analysis.core.settings import AppSettings
 from policy_analysis.main import create_app
-from policy_analysis.policies.models import Policy
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
@@ -210,7 +209,7 @@ def test_default_first_startup_migrates_to_head_and_supports_long_chinese_search
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0008"
+            assert database.execute(select_version()).scalar_one() == "0009"
 
     assert database_path.is_file()
     assert not unrelated_database.exists()
@@ -344,7 +343,7 @@ def test_runtime_migration_serializes_concurrent_upgrades_of_same_database(tmp_p
     engine = build_engine(database_path)
     try:
         with engine.connect() as connection:
-            assert connection.execute(select_version()).scalar_one() == "0008"
+            assert connection.execute(select_version()).scalar_one() == "0009"
     finally:
         engine.dispose()
 
@@ -401,7 +400,7 @@ def test_default_startup_upgrades_existing_0002_and_rebuilds_policy_fts(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0008"
+            assert database.execute(select_version()).scalar_one() == "0009"
 
 
 def test_default_startup_stops_on_sanitized_migration_failure(
@@ -642,22 +641,44 @@ def _insert_existing_policy_without_fts(sessions) -> int:
         database.add_all([source, category])
         database.flush()
         content = "存量政策检索需要迁移后重建索引。"
-        policy = Policy(
-            source_id=source.id,
-            category_id=category.id,
-            title="存量政策检索验证",
-            canonical_url="https://www.news.cn/politics/existing.html",
-            publisher="新华社",
-            published_at=datetime(2026, 7, 30, tzinfo=UTC),
-            content_text=content,
-            content_hash=hashlib.sha256(content.encode()).hexdigest(),
-            webfetch_artifact_id="existing-artifact",
-            first_crawled_at=datetime(2026, 7, 31, tzinfo=UTC),
-            last_crawled_at=datetime(2026, 7, 31, tzinfo=UTC),
+        # The database is intentionally at revision 0002 here; raw SQL keeps the
+        # fixture compatible with that legacy schema while the ORM model tracks
+        # the current (0009) columns.
+        from sqlalchemy import text
+
+        database.execute(
+            text(
+                """
+                INSERT INTO policies (
+                    source_id, category_id, title, canonical_url, publisher,
+                    published_at, content_text, content_hash, webfetch_artifact_id,
+                    first_crawled_at, last_crawled_at, created_at, updated_at
+                ) VALUES (
+                    :source_id, :category_id, :title, :canonical_url, :publisher,
+                    :published_at, :content_text, :content_hash, :webfetch_artifact_id,
+                    :first_crawled_at, :last_crawled_at, :created_at, :updated_at
+                )
+                """
+            ),
+            {
+                "source_id": source.id,
+                "category_id": category.id,
+                "title": "存量政策检索验证",
+                "canonical_url": "https://www.news.cn/politics/existing.html",
+                "publisher": "新华社",
+                "published_at": "2026-07-30T00:00:00+00:00",
+                "content_text": content,
+                "content_hash": hashlib.sha256(content.encode()).hexdigest(),
+                "webfetch_artifact_id": "existing-artifact",
+                "first_crawled_at": "2026-07-31T00:00:00+00:00",
+                "last_crawled_at": "2026-07-31T00:00:00+00:00",
+                "created_at": "2026-07-30T00:00:00+00:00",
+                "updated_at": "2026-07-30T00:00:00+00:00",
+            },
         )
-        database.add(policy)
-        database.flush()
-        return policy.id
+        return int(
+            database.execute(text("SELECT id FROM policies WHERE title = '存量政策检索验证'")).scalar_one()
+        )
 
 
 def select_version():

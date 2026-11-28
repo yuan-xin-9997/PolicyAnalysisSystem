@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -76,6 +76,7 @@ def import_demo(data_dir: Path) -> int:
                         title=title,
                         canonical_url=url,
                         publisher="虚构演示机构",
+                        occurred_on=date(2026, 1, index),
                         published_at=datetime(2026, 1, index, tzinfo=UTC),
                         content_text=body,
                         content_hash=hashlib.sha256(body.encode()).hexdigest(),

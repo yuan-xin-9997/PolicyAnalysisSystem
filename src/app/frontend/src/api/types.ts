@@ -27,6 +27,7 @@ export interface PolicySummary {
   title: string
   canonical_url: string
   publisher: string
+  occurred_on: string
   category: PolicyReference
   source: PolicyReference
   published_at: string

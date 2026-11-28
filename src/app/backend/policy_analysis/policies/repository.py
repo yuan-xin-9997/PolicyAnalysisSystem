@@ -57,6 +57,21 @@ class PolicyRepository:
             .limit(1)
         )
 
+    def active_policies_for_event(self, category_id: int, occurred_on: _date) -> list[Policy]:
+        """Return active canonical policies for one category and event date."""
+
+        return list(
+            self._session.scalars(
+                select(Policy)
+                .where(
+                    Policy.category_id == category_id,
+                    Policy.occurred_on == occurred_on,
+                    Policy.merged_into_policy_id.is_(None),
+                )
+                .order_by(Policy.id)
+            )
+        )
+
     def get_by_meeting_key(
         self,
         category_id: int,
@@ -101,7 +116,7 @@ class PolicyRepository:
         return int(self._session.scalar(statement) or 0)
 
     def search(self, query: PolicyQuery) -> tuple[list[PolicyRecord], int]:
-        conditions = _search_conditions(query)
+        conditions = [Policy.merged_into_policy_id.is_(None), *_search_conditions(query)]
         count_statement = select(func.count(Policy.id)).where(*conditions)
         total = int(self._session.scalar(count_statement) or 0)
 
@@ -139,7 +154,8 @@ class PolicyRepository:
     def timeline(self, limit: int) -> tuple[list[PolicyTimelineRecord], int]:
         """Return lightweight, date-ordered points for the policy timeline."""
 
-        total = int(self._session.scalar(select(func.count(Policy.id))) or 0)
+        active = Policy.merged_into_policy_id.is_(None)
+        total = int(self._session.scalar(select(func.count(Policy.id)).where(active)) or 0)
         statement = (
             select(
                 Policy.id,
@@ -151,6 +167,7 @@ class PolicyRepository:
                 Policy.published_at,
             )
             .join(PolicyCategory, PolicyCategory.id == Policy.category_id)
+            .where(active)
             .order_by(Policy.published_at.asc(), Policy.id.asc())
             .limit(limit)
         )
@@ -172,13 +189,17 @@ class PolicyRepository:
         )
 
     def filter_options(self) -> tuple[list[str], list[PolicyCategory], list[Source]]:
+        active = Policy.merged_into_policy_id.is_(None)
         publishers = list(
-            self._session.scalars(select(Policy.publisher).distinct().order_by(Policy.publisher))
+            self._session.scalars(
+                select(Policy.publisher).where(active).distinct().order_by(Policy.publisher)
+            )
         )
         categories = list(
             self._session.scalars(
                 select(PolicyCategory)
                 .join(Policy, Policy.category_id == PolicyCategory.id)
+                .where(active)
                 .distinct()
                 .order_by(PolicyCategory.name, PolicyCategory.id)
             )
@@ -187,6 +208,7 @@ class PolicyRepository:
             self._session.scalars(
                 select(Source)
                 .join(Policy, Policy.source_id == Source.id)
+                .where(active)
                 .distinct()
                 .order_by(Source.name, Source.id)
             )
@@ -194,6 +216,17 @@ class PolicyRepository:
         return publishers, categories, sources
 
     def detail(self, policy_id: int) -> PolicyRecord | None:
+        policy = self._session.get(Policy, policy_id)
+        if policy is None:
+            return None
+        for _ in range(16):
+            if policy.merged_into_policy_id is None:
+                break
+            target = self._session.get(Policy, policy.merged_into_policy_id)
+            if target is None:
+                break
+            policy = target
+        policy_id = policy.id
         latest_task_id = (
             select(CrawlTaskItem.task_id)
             .where(CrawlTaskItem.policy_id == Policy.id)

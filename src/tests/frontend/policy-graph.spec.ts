@@ -101,6 +101,40 @@ describe('政策图谱', () => {
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
   })
 
+  it('拖动时间范围后只显示范围内政策，并可恢复全部', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(timelineResponse())))
+
+    await renderGraph()
+    await screen.findByText('3 / 3 篇')
+
+    const track = screen.getByTestId('range-track')
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      width: 1000,
+      height: 36,
+      top: 0,
+      left: 0,
+      right: 1000,
+      bottom: 36,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+    await fireEvent(
+      screen.getByRole('button', { name: '调整起始时间' }),
+      new MouseEvent('pointerdown', { clientX: 0, bubbles: true }),
+    )
+    await fireEvent(window, new MouseEvent('pointermove', { clientX: 150, bubbles: true }))
+    await fireEvent(window, new MouseEvent('pointerup', { clientX: 150, bubbles: true }))
+
+    expect(await screen.findByText('2 / 3 篇')).toBeInTheDocument()
+    expect(screen.getAllByTestId('timeline-point')).toHaveLength(2)
+
+    await fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    expect(await screen.findByText('3 / 3 篇')).toBeInTheDocument()
+    expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
+  })
+
   it('聚焦时间点显示政策摘要，点击后进入详情', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(timelineResponse())))
 

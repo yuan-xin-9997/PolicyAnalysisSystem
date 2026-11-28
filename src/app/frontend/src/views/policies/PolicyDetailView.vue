@@ -54,6 +54,10 @@ async function loadPolicy(): Promise<void> {
           <dd>{{ policy.publisher }}</dd>
         </div>
         <div>
+          <dt>发生时间</dt>
+          <dd>{{ policy.occurred_on }}</dd>
+        </div>
+        <div>
           <dt>发布时间</dt>
           <dd>{{ formatBeijingTime(policy.published_at) }}</dd>
         </div>

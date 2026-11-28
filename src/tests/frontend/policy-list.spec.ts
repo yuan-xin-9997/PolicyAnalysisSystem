@@ -27,6 +27,7 @@ function policyPage(overrides: object = {}) {
         publisher: '新华社',
         category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
         source: { id: 1, code: 'xinhua', name: '新华网' },
+        occurred_on: '2026-07-30',
         published_at: '2026-07-30T06:00:00Z',
         first_crawled_at: '2026-07-31T04:00:00Z',
         last_crawled_at: '2026-07-31T04:30:00Z',
@@ -124,6 +125,8 @@ describe('政策列表', () => {
     expect(screen.getByRole('table').parentElement).toHaveClass('table-wrap')
     expect(screen.getByRole('cell', { name: '新华社' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '中央政治局会议' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '发生时间' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '2026-07-30' })).toBeInTheDocument()
     expect(screen.getByText('2026-07-30 14:00:00')).toBeInTheDocument()
     expect(screen.getByText('2026-07-31 12:30:00')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '中共中央政治局召开会议' })).toHaveAttribute(

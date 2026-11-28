@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from policy_analysis.auth.models import UTCDateTime, _utc_now
@@ -22,6 +22,8 @@ class Policy(Base):
         Index("ix_policies_last_crawled_at", "last_crawled_at"),
         Index("ix_policies_publisher", "publisher"),
         Index("ix_policies_category_id", "category_id"),
+        Index("ix_policies_category_occurred_on", "category_id", "occurred_on"),
+        Index("ix_policies_merged_into_policy_id", "merged_into_policy_id"),
         # Cross-source meeting-key dedup: same (category_id, title, published_at)
         # is the same meeting regardless of which source reported it.
         Index(
@@ -44,6 +46,7 @@ class Policy(Base):
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     canonical_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     publisher: Mapped[str] = mapped_column(String(256), nullable=False)
+    occurred_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     published_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     content_text: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -57,6 +60,7 @@ class Policy(Base):
         onupdate=_utc_now,
         nullable=False,
     )
+    merged_into_policy_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class PolicyRevision(Base):

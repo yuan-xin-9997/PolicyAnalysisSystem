@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from policy_analysis.policies.occurrence import (
+    derive_occurred_on,
+    policy_event_signature,
+)
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def test_wire_prefix_and_subtitle_share_one_meeting_signature() -> None:
+    alert = "新华社消息丨中共中央政治局召开会议 审议《关于二十届中央第七轮巡视情况的综合报告》"
+    full = (
+        "中共中央政治局召开会议 审议《关于二十届中央第七轮巡视情况的综合报告》 中共中央总书记习近平主持会议"
+    )
+
+    assert policy_event_signature(alert) == policy_event_signature(full)
+    assert policy_event_signature(alert) == ("meeting", "中共中央政治局召开会议")
+
+
+def test_document_full_text_and_summary_share_one_subject() -> None:
+    full = "受权发布丨中共中央 国务院关于发展新质生产力的意见"
+    summary = "中共中央、国务院印发《关于发展新质生产力的意见》"
+
+    assert policy_event_signature(full) == ("document", "关于发展新质生产力的意见")
+    assert policy_event_signature(summary) == policy_event_signature(full)
+
+
+def test_different_documents_on_the_same_day_do_not_share_a_signature() -> None:
+    left = "中共中央办公厅 国务院办公厅印发《乡村振兴责任制实施办法》"
+    right = "中共中央 国务院印发《扩大内需战略规划纲要（2022－2035年）》"
+
+    assert policy_event_signature(left) != policy_event_signature(right)
+
+
+def test_meeting_date_wins_over_next_day_dateline() -> None:
+    occurred = derive_occurred_on(
+        "中共中央政治局召开会议",
+        "新华社北京10月24日电 中共中央政治局10月23日召开会议。",
+        datetime(2026, 10, 24, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2026, 10, 23)
+
+
+def test_year_is_resolved_to_the_nearest_new_year_boundary() -> None:
+    occurred = derive_occurred_on(
+        "中共中央政治局召开会议",
+        "新华社北京1月2日电 中共中央政治局12月31日召开会议。",
+        datetime(2027, 1, 2, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2026, 12, 31)
+
+
+def test_document_dateline_and_publication_fallback() -> None:
+    document = derive_occurred_on(
+        "受权发布丨中共中央 国务院关于发展新质生产力的意见",
+        "新华社北京10月9日电 中共中央 国务院关于发展新质生产力的意见。",
+        datetime(2026, 10, 9, 18, tzinfo=SHANGHAI),
+    )
+    fallback = derive_occurred_on(
+        "某政策文件",
+        "正文没有日期。",
+        datetime(2026, 10, 9, 23, 30, tzinfo=SHANGHAI),
+    )
+
+    assert document == date(2026, 10, 9)
+    assert fallback == date(2026, 10, 9)
+
+
+def test_dateline_with_beijing_city_keeps_two_digit_month() -> None:
+    occurred = derive_occurred_on(
+        "某政策文件",
+        "新华社北京12月14日电 正文。",
+        datetime(2022, 12, 14, 18, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2022, 12, 14)

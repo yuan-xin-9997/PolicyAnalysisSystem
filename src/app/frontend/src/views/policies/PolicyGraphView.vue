@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
@@ -15,7 +15,7 @@ const MAX_SUBLANES = 10
 const MIN_POINT_GAP = 26
 const SIDE_PADDING = 44
 const MIN_CHART_WIDTH = 760
-const MAX_CHART_WIDTH = 6_000
+const MIN_RANGE_MS = 3 * DAY_MS
 const PALETTE = [
   '#1f6f5c',
   '#b45f06',
@@ -60,14 +60,30 @@ interface AxisTick {
   major: boolean
 }
 
+type DragMode = 'start' | 'end' | 'move'
+
+interface DragState {
+  mode: DragMode
+  originX: number
+  originStart: number
+  originEnd: number
+  trackWidth: number
+}
+
 const loading = ref(true)
 const errorMessage = ref('')
 const points = ref<PolicyTimelinePoint[]>([])
 const total = ref(0)
 const truncated = ref(false)
 const selectedCategoryIds = ref<number[]>([])
+const selectedStart = ref<number | null>(null)
+const selectedEnd = ref<number | null>(null)
 const focusedPolicy = ref<PolicyTimelinePoint | null>(null)
-const timelineScroll = ref<HTMLElement | null>(null)
+const rangeTrack = ref<HTMLElement | null>(null)
+const timelineViewport = ref<HTMLElement | null>(null)
+const viewportWidth = ref(0)
+let resizeObserver: ResizeObserver | null = null
+let dragState: DragState | null = null
 
 const categories = computed<CategoryMeta[]>(() => {
   const grouped = new Map<number, { reference: PolicyReference; count: number }>()
@@ -92,53 +108,107 @@ const categoryById = computed(
   () => new Map(categories.value.map((category) => [category.id, category])),
 )
 const selectedCategorySet = computed(() => new Set(selectedCategoryIds.value))
-const visiblePoints = computed(() =>
-  points.value.filter((point) => selectedCategorySet.value.has(point.category.id)),
-)
-const visibleCount = computed(() => visiblePoints.value.length)
 const allSelected = computed(
   () =>
     categories.value.length > 0 &&
     selectedCategoryIds.value.length === categories.value.length,
 )
 
-const timeRange = computed(() => {
+const fullRange = computed(() => {
   const times = points.value
     .map((point) => Date.parse(point.published_at))
     .filter((time) => Number.isFinite(time))
   if (times.length === 0) return null
   return { start: Math.min(...times), end: Math.max(...times) }
 })
+
+const selectedRange = computed(() => {
+  const full = fullRange.value
+  if (!full) return null
+  const start = selectedStart.value ?? full.start
+  const end = selectedEnd.value ?? full.end
+  return { start: Math.min(start, end), end: Math.max(start, end) }
+})
+
+const categoryPoints = computed(() =>
+  points.value.filter((point) => selectedCategorySet.value.has(point.category.id)),
+)
+
+const visiblePoints = computed(() => {
+  const range = selectedRange.value
+  if (!range) return []
+  return categoryPoints.value.filter((point) => {
+    const time = Date.parse(point.published_at)
+    return Number.isFinite(time) && time >= range.start && time <= range.end
+  })
+})
+const visibleCount = computed(() => visiblePoints.value.length)
+
+const rangeCounts = computed(() => {
+  const counts = new Map<number, number>()
+  for (const point of visiblePoints.value) {
+    counts.set(point.category.id, (counts.get(point.category.id) ?? 0) + 1)
+  }
+  return counts
+})
+
 const rangeLabel = computed(() =>
-  timeRange.value
-    ? `${formatBeijingDate(timeRange.value.start)} 至 ${formatBeijingDate(timeRange.value.end)}`
+  selectedRange.value
+    ? `${formatBeijingDate(selectedRange.value.start)} 至 ${formatBeijingDate(selectedRange.value.end)}`
     : '',
+)
+const fullStartLabel = computed(() =>
+  fullRange.value ? formatBeijingDate(fullRange.value.start) : '—',
+)
+const fullEndLabel = computed(() =>
+  fullRange.value ? formatBeijingDate(fullRange.value.end) : '—',
 )
 
 const domain = computed(() => {
-  const range = timeRange.value
+  const range = selectedRange.value
   if (!range) {
     const now = Date.now()
     return { start: now - DAY_MS, end: now + DAY_MS }
   }
   const span = Math.max(range.end - range.start, DAY_MS)
-  const padding = Math.max(span * 0.035, 3 * DAY_MS)
+  const padding = Math.max(span * 0.02, 6 * 60 * 60 * 1000)
   return { start: range.start - padding, end: range.end + padding }
 })
 
-const chartWidth = computed(() => {
-  const years = (domain.value.end - domain.value.start) / (365.25 * DAY_MS)
-  return Math.round(
-    Math.min(MAX_CHART_WIDTH, Math.max(MIN_CHART_WIDTH, years * 130 + 160)),
-  )
+const chartWidth = computed(() => Math.max(viewportWidth.value, MIN_CHART_WIDTH))
+
+const brushMarks = computed(() =>
+  categoryPoints.value.map((point) => ({
+    id: point.id,
+    left: `${percentFor(Date.parse(point.published_at))}%`,
+    color: pointColor(point),
+    title: point.title,
+  })),
+)
+
+const selectionStyle = computed(() => {
+  const range = selectedRange.value
+  if (!range) return { left: '0%', width: '100%' }
+  const left = percentFor(range.start)
+  const right = percentFor(range.end)
+  return { left: `${left}%`, width: `${Math.max(right - left, 0.5)}%` }
+})
+
+const chartEmptyMessage = computed(() => {
+  if (selectedCategoryIds.value.length === 0) return '请至少选择一个类别。'
+  if (visiblePoints.value.length === 0) {
+    return '当前时间范围内没有政策，可拖动时间范围或点击「全部」。'
+  }
+  return ''
 })
 
 const ticks = computed<AxisTick[]>(() => {
   const result: AxisTick[] = []
-  const { start, end } = domain.value
-  const rawStart = timeRange.value?.start ?? start
-  const rawEnd = timeRange.value?.end ?? end
-  const spanDays = (end - start) / DAY_MS
+  const range = selectedRange.value
+  if (!range) return result
+  const rawStart = range.start
+  const rawEnd = range.end
+  const spanDays = (rawEnd - rawStart) / DAY_MS
   if (spanDays < 120) {
     for (let timestamp = rawStart; timestamp <= rawEnd; timestamp += 7 * DAY_MS) {
       result.push({
@@ -148,13 +218,13 @@ const ticks = computed<AxisTick[]>(() => {
       })
     }
   } else if (spanDays < 300) {
-    const first = beijingParts(start)
+    const first = beijingParts(rawStart)
     let year = first.year
     let month = first.month
     for (let guard = 0; guard < 240; guard += 1) {
       const timestamp = beijingTimestamp(year, month)
-      if (timestamp > end) break
-      if (timestamp >= start) {
+      if (timestamp > rawEnd) break
+      if (timestamp >= rawStart) {
         result.push({
           x: xFor(timestamp),
           label: `${year}-${twoDigits(month)}`,
@@ -227,6 +297,7 @@ const lanes = computed<TimelineLane[]>(() => {
       )
       return { category, points: positioned, height }
     })
+    .filter((lane) => lane.points.length > 0)
 })
 
 const chartHeight = computed(
@@ -241,11 +312,17 @@ const focusedCategory = computed(() => {
 })
 
 watch(
-  selectedCategoryIds,
+  [selectedCategoryIds, selectedStart, selectedEnd],
   () => {
+    const point = focusedPolicy.value
+    const range = selectedRange.value
+    if (!point || !range) return
+    const time = Date.parse(point.published_at)
     if (
-      focusedPolicy.value &&
-      !selectedCategorySet.value.has(focusedPolicy.value.category.id)
+      !selectedCategorySet.value.has(point.category.id) ||
+      !Number.isFinite(time) ||
+      time < range.start ||
+      time > range.end
     ) {
       focusedPolicy.value = null
     }
@@ -257,6 +334,20 @@ function xFor(timestamp: number): number {
   const { start, end } = domain.value
   const usable = chartWidth.value - SIDE_PADDING * 2
   return SIDE_PADDING + ((timestamp - start) / (end - start)) * usable
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(Math.max(value, minimum), maximum)
+}
+
+function percentFor(timestamp: number): number {
+  const full = fullRange.value
+  if (!full || full.end <= full.start) return 0
+  return clamp(((timestamp - full.start) / (full.end - full.start)) * 100, 0, 100)
+}
+
+function rangeCount(categoryId: number): number {
+  return rangeCounts.value.get(categoryId) ?? 0
 }
 
 function beijingParts(timestamp: number): { year: number; month: number; day: number } {
@@ -301,6 +392,118 @@ function addEdgeTicks(
   }
 }
 
+function resetRange(): void {
+  const full = fullRange.value
+  if (!full) return
+  selectedStart.value = full.start
+  selectedEnd.value = full.end
+}
+
+function onTrackPointerDown(event: PointerEvent): void {
+  if (event.target !== rangeTrack.value || !Number.isFinite(event.clientX)) return
+  const full = fullRange.value
+  const range = selectedRange.value
+  const track = rangeTrack.value
+  if (!full || !range || !track) return
+  const rect = track.getBoundingClientRect()
+  if (rect.width <= 0) return
+  const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1)
+  const span = range.end - range.start
+  const start = clamp(
+    full.start + ratio * (full.end - full.start) - span / 2,
+    full.start,
+    full.end - span,
+  )
+  selectedStart.value = start
+  selectedEnd.value = start + span
+  event.preventDefault()
+}
+
+function beginDrag(mode: DragMode, event: PointerEvent): void {
+  if (!Number.isFinite(event.clientX)) return
+  const full = fullRange.value
+  const range = selectedRange.value
+  const track = rangeTrack.value
+  if (!full || !range || !track) return
+  const rect = track.getBoundingClientRect()
+  if (rect.width <= 0) return
+  endDrag()
+  dragState = {
+    mode,
+    originX: event.clientX,
+    originStart: range.start,
+    originEnd: range.end,
+    trackWidth: rect.width,
+  }
+  window.addEventListener('pointermove', onDragMove)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+  event.preventDefault()
+}
+
+function onDragMove(event: PointerEvent): void {
+  const state = dragState
+  const full = fullRange.value
+  if (!state || !full || !Number.isFinite(event.clientX)) return
+  const fullSpan = full.end - full.start
+  if (!Number.isFinite(state.trackWidth) || state.trackWidth <= 0) return
+  const delta = ((event.clientX - state.originX) / state.trackWidth) * fullSpan
+  if (!Number.isFinite(delta)) return
+  const minimumSpan = Math.min(MIN_RANGE_MS, fullSpan)
+  if (state.mode === 'start') {
+    selectedStart.value = clamp(
+      state.originStart + delta,
+      full.start,
+      state.originEnd - minimumSpan,
+    )
+    selectedEnd.value = state.originEnd
+    return
+  }
+  if (state.mode === 'end') {
+    selectedStart.value = state.originStart
+    selectedEnd.value = clamp(
+      state.originEnd + delta,
+      state.originStart + minimumSpan,
+      full.end,
+    )
+    return
+  }
+  const span = state.originEnd - state.originStart
+  const start = clamp(state.originStart + delta, full.start, full.end - span)
+  selectedStart.value = start
+  selectedEnd.value = start + span
+}
+
+function endDrag(): void {
+  dragState = null
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+}
+
+function nudgeRange(mode: DragMode, direction: number, shift: boolean): void {
+  const full = fullRange.value
+  const range = selectedRange.value
+  if (!full || !range) return
+  const fullSpan = full.end - full.start
+  const step = Math.max(DAY_MS, fullSpan * (shift ? 0.1 : 0.02)) * direction
+  const minimumSpan = Math.min(MIN_RANGE_MS, fullSpan)
+  if (mode === 'start') {
+    selectedStart.value = clamp(range.start + step, full.start, range.end - minimumSpan)
+    selectedEnd.value = range.end
+    return
+  }
+  if (mode === 'end') {
+    selectedStart.value = range.start
+    selectedEnd.value = clamp(range.end + step, range.start + minimumSpan, full.end)
+    return
+  }
+  const span = range.end - range.start
+  const start = clamp(range.start + step, full.start, full.end - span)
+  selectedStart.value = start
+  selectedEnd.value = start + span
+}
+
 function selectAllCategories(): void {
   selectedCategoryIds.value = categories.value.map((category) => category.id)
 }
@@ -341,17 +544,37 @@ async function loadTimeline(): Promise<void> {
     total.value = response.total
     truncated.value = response.truncated
     selectedCategoryIds.value = categories.value.map((category) => category.id)
+    const range = fullRange.value
+    selectedStart.value = range?.start ?? null
+    selectedEnd.value = range?.end ?? null
     focusedPolicy.value = null
   } catch (error) {
     errorMessage.value = error instanceof ApiError ? error.message : '政策图谱加载失败。'
   } finally {
     loading.value = false
   }
-  await nextTick()
-  if (timelineScroll.value) {
-    timelineScroll.value.scrollLeft = timelineScroll.value.scrollWidth
-  }
 }
+
+watch(timelineViewport, (element) => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (!element) {
+    viewportWidth.value = 0
+    return
+  }
+  viewportWidth.value = element.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width
+    if (typeof width === 'number' && width > 0) viewportWidth.value = Math.floor(width)
+  })
+  resizeObserver.observe(element)
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  endDrag()
+})
 
 onMounted(loadTimeline)
 </script>
@@ -393,7 +616,7 @@ onMounted(loadTimeline)
                 aria-hidden="true"
               ></span>
               <span>{{ category.name }}</span>
-              <small>{{ category.count }} 篇</small>
+              <small :title="`库内共 ${category.count} 篇`">{{ rangeCount(category.id) }} 篇</small>
             </label>
           </div>
         </fieldset>
@@ -404,7 +627,66 @@ onMounted(loadTimeline)
           <button type="button" :disabled="selectedCategoryIds.length === 0" @click="clearCategories">
             清空
           </button>
-          <span class="graph-range">{{ rangeLabel }}</span>
+        </div>
+      </section>
+
+      <section
+        v-if="fullRange && selectedRange"
+        class="range-control"
+        aria-labelledby="range-control-title"
+      >
+        <div class="range-heading">
+          <strong id="range-control-title">时间范围</strong>
+          <span>{{ rangeLabel }}</span>
+          <button type="button" @click="resetRange">全部</button>
+        </div>
+        <div
+          ref="rangeTrack"
+          class="range-track"
+          data-testid="range-track"
+          @pointerdown="onTrackPointerDown"
+        >
+          <span
+            v-for="mark in brushMarks"
+            :key="mark.id"
+            class="brush-mark"
+            :style="{ left: mark.left, backgroundColor: mark.color }"
+            :title="mark.title"
+          ></span>
+          <div
+            class="range-window"
+            :style="selectionStyle"
+            @pointerdown.stop="beginDrag('move', $event)"
+          >
+            <button
+              class="range-handle"
+              type="button"
+              aria-label="调整起始时间"
+              @pointerdown.stop="beginDrag('start', $event)"
+              @keydown.left.prevent="nudgeRange('start', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('start', 1, $event.shiftKey)"
+            ></button>
+            <button
+              class="range-grip"
+              type="button"
+              aria-label="左右移动时间范围"
+              @pointerdown.stop="beginDrag('move', $event)"
+              @keydown.left.prevent="nudgeRange('move', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('move', 1, $event.shiftKey)"
+            ></button>
+            <button
+              class="range-handle"
+              type="button"
+              aria-label="调整结束时间"
+              @pointerdown.stop="beginDrag('end', $event)"
+              @keydown.left.prevent="nudgeRange('end', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('end', 1, $event.shiftKey)"
+            ></button>
+          </div>
+        </div>
+        <div class="range-ends">
+          <span>{{ fullStartLabel }}</span>
+          <span>{{ fullEndLabel }}</span>
         </div>
       </section>
 
@@ -432,7 +714,7 @@ onMounted(loadTimeline)
         <span v-else>将鼠标移到时间点或使用 Tab 键聚焦，查看政策信息；点击进入详情。</span>
       </div>
 
-      <p v-if="lanes.length === 0" class="state-card">请至少选择一个类别。</p>
+      <p v-if="chartEmptyMessage" class="state-card">{{ chartEmptyMessage }}</p>
       <div
         v-else
         class="timeline-shell"
@@ -454,14 +736,13 @@ onMounted(loadTimeline)
               aria-hidden="true"
             ></span>
             <span class="timeline-lane-name">{{ lane.category.name }}</span>
-            <small>{{ lane.points.length }}</small>
           </div>
         </div>
         <div
-          ref="timelineScroll"
+          ref="timelineViewport"
           class="timeline-scroll"
           tabindex="0"
-          aria-label="政策时间轴，可横向滚动"
+          aria-label="政策时间轴"
         >
           <div
             class="timeline-canvas"
@@ -525,7 +806,9 @@ onMounted(loadTimeline)
           </div>
         </div>
       </div>
-      <p class="timeline-hint">时间轴按北京时间显示；左右拖动可查看更早或更晚的政策。</p>
+      <p class="timeline-hint">
+        时间轴按北京时间显示；拖动上方时间范围调整起止，拖动中间平移；也可用方向键微调。
+      </p>
     </template>
   </section>
 </template>

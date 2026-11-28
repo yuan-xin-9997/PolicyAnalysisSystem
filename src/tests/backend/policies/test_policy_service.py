@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -545,6 +545,7 @@ def test_title_and_full_text_search_have_distinct_scopes_and_short_term_fallback
             category_id,
             canonical_url="https://www.news.cn/politics/20260731/second.html",
             title="中共中央政治局召开会议 审议重要文件",
+            published_at=datetime(2026, 7, 31, 14, tzinfo=SHANGHAI),
             content_text="会议强调推动科技创新和高质量发展。",
             webfetch_artifact_id="artifact-policy-2",
         ),
@@ -612,7 +613,7 @@ def test_policy_fts_migration_round_trips_and_rebuilds_existing_content(
     sessions = session_factory(engine)
     try:
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0008"
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0009"
             sql = connection.execute(
                 text("SELECT sql FROM sqlite_master WHERE name = 'policies_fts'")
             ).scalar_one()
@@ -676,7 +677,7 @@ def test_policy_fts_migration_round_trips_and_rebuilds_existing_content(
     upgraded = build_engine(database_path)
     try:
         with upgraded.connect() as connection:
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0008"
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0009"
             assert (
                 connection.execute(
                     text("SELECT count(*) FROM policies_fts WHERE policies_fts MATCH :query"),
@@ -898,16 +899,14 @@ def test_cross_source_higher_priority_upgrades_existing_meeting(
         assert revisions[0].content_text == "人民日报转载正文。"
 
 
-def test_same_source_meeting_key_falls_through_to_source_scoped_dedup(
+def test_same_source_same_meeting_merges_richer_dispatch(
     migrated_database: tuple[Engine, sessionmaker[Session], Path],
 ) -> None:
-    """Same source + same meeting key must not short-circuit as duplicate.
+    """A fuller dispatch replaces a shorter alert for the same meeting.
 
-    A different article (different URL, different content) from the same
-    source about the same meeting is a *separate* Xinhua dispatch — both
-    are valid independent records, so the cross-source meeting-key check
-    must not collapse them. The source-scoped dedup only fires on
-    ``(source_id, canonical_url)`` or ``(source_id, content_hash)`` matches.
+    Same-source dispatches are no longer kept as independent rows: the event
+    identity (category + occurrence date + normalized meeting title) merges
+    them and the richer body wins, with the weaker body kept as a revision.
     """
 
     _engine, sessions, _database_path = migrated_database
@@ -939,7 +938,7 @@ def test_same_source_meeting_key_falls_through_to_source_scoped_dedup(
         title=title,
         canonical_url="https://www.news.cn/politics/leaders/2021-08/17/b.htm",
         published_at=published,
-        content_text="第二版正文。",
+        content_text="第二版正文，包含更完整的会议内容。",
     )
 
     service = PolicyService(sessions)
@@ -947,12 +946,160 @@ def test_same_source_meeting_key_falls_through_to_source_scoped_dedup(
     second = service.upsert(second_record, task_item_id=item2)
 
     assert first.outcome == "stored"
-    assert second.outcome == "stored"
-    assert first.policy_id != second.policy_id
+    assert second.outcome == "updated"
+    assert first.policy_id == second.policy_id
 
     with sessions() as database:
         rows = list(database.scalars(select(Policy).where(Policy.category_id == meeting_id)))
-        assert len(rows) == 2
+        assert len(rows) == 1
+        assert rows[0].content_text == "第二版正文，包含更完整的会议内容。"
+        revisions = list(
+            database.scalars(select(PolicyRevision).where(PolicyRevision.policy_id == rows[0].id))
+        )
+        assert len(revisions) == 1
+        assert revisions[0].content_text == "第一版正文。"
+
+
+def test_meeting_alert_and_full_report_merge_by_occurrence_date(
+    migrated_database: tuple[Engine, sessionmaker[Session], Path],
+) -> None:
+    _engine, sessions, _database_path = migrated_database
+    xinhua_id = _add_source(sessions, "xinhua", "新华网", "新华社", "https://www.news.cn/", ["news.cn"])
+    meeting_id, add_item = _build_meeting_catalog(sessions, xinhua_id)
+    item_alert = add_item(
+        "https://www.news.cn/politics/20261023/alert.html",
+        "https://www.news.cn/politics/20261023/alert.html",
+    )
+    item_full = add_item(
+        "https://www.news.cn/politics/20261023/full.html",
+        "https://www.news.cn/politics/20261023/full.html",
+    )
+    title = "中共中央政治局召开会议 审议《关于二十届中央第七轮巡视情况的综合报告》"
+    alert = article_record(
+        xinhua_id,
+        meeting_id,
+        title=f"新华社消息丨{title}",
+        canonical_url="https://www.news.cn/politics/20261023/alert.html",
+        published_at=datetime(2026, 10, 23, 13, 44, tzinfo=SHANGHAI),
+        content_text="新华社消息丨中共中央政治局召开会议。",
+    )
+    full = article_record(
+        xinhua_id,
+        meeting_id,
+        title=title,
+        canonical_url="https://www.news.cn/politics/20261023/full.html",
+        published_at=datetime(2026, 10, 24, 9, 0, tzinfo=SHANGHAI),
+        content_text=(
+            "新华社北京10月23日电 中共中央政治局10月23日召开会议，"
+            "审议《关于二十届中央第七轮巡视情况的综合报告》。"
+            "会议强调持续深化巡视整改，推动高质量发展。"
+        ),
+    )
+
+    service = PolicyService(sessions)
+    first = service.upsert(alert, task_item_id=item_alert)
+    second = service.upsert(full, task_item_id=item_full)
+
+    assert first.outcome == "stored"
+    assert second.outcome == "updated"
+    assert first.policy_id == second.policy_id
+    with sessions() as database:
+        policy = database.get(Policy, first.policy_id)
+        assert policy is not None
+        assert policy.occurred_on == date(2026, 10, 23)
+        assert policy.title == title
+        assert "持续深化巡视整改" in policy.content_text
+        assert policy.published_at.date() == date(2026, 10, 24)
+        assert database.scalar(select(func.count()).select_from(Policy)) == 1
+
+
+def test_central_document_full_text_and_summary_merge_by_subject(
+    migrated_database: tuple[Engine, sessionmaker[Session], Path],
+) -> None:
+    _engine, sessions, _database_path = migrated_database
+    xinhua_id = _add_source(sessions, "xinhua", "新华网", "新华社", "https://www.news.cn/", ["news.cn"])
+    meeting_id, add_item = _build_meeting_catalog(sessions, xinhua_id)
+    item_full = add_item(
+        "https://www.news.cn/politics/20261009/full.html",
+        "https://www.news.cn/politics/20261009/full.html",
+    )
+    item_summary = add_item(
+        "https://www.news.cn/politics/20261009/summary.html",
+        "https://www.news.cn/politics/20261009/summary.html",
+    )
+    published = datetime(2026, 10, 9, 18, 0, tzinfo=SHANGHAI)
+    full = article_record(
+        xinhua_id,
+        meeting_id,
+        title="受权发布丨中共中央 国务院关于发展新质生产力的意见",
+        canonical_url="https://www.news.cn/politics/20261009/full.html",
+        published_at=published,
+        content_text=(
+            "新华社北京10月9日电 中共中央 国务院关于发展新质生产力的意见 "
+            "发展新质生产力是推动高质量发展的内在要求。"
+            "一、总体要求。二、大力推进科技创新。三、推动产业创新。"
+        ),
+    )
+    summary = article_record(
+        xinhua_id,
+        meeting_id,
+        title="中共中央、国务院印发《关于发展新质生产力的意见》",
+        canonical_url="https://www.news.cn/politics/20261009/summary.html",
+        published_at=published,
+        content_text="新华社北京10月9日电 中共中央、国务院印发《关于发展新质生产力的意见》。",
+    )
+
+    service = PolicyService(sessions)
+    first = service.upsert(full, task_item_id=item_full)
+    second = service.upsert(summary, task_item_id=item_summary)
+
+    assert first.outcome == "stored"
+    assert second.outcome == "duplicate"
+    with sessions() as database:
+        policy = database.get(Policy, first.policy_id)
+        assert policy is not None
+        assert policy.occurred_on == date(2026, 10, 9)
+        assert "大力推进科技创新" in policy.content_text
+        assert database.scalar(select(func.count()).select_from(Policy)) == 1
+
+
+def test_different_documents_on_same_day_are_not_merged(
+    migrated_database: tuple[Engine, sessionmaker[Session], Path],
+) -> None:
+    _engine, sessions, _database_path = migrated_database
+    xinhua_id = _add_source(sessions, "xinhua", "新华网", "新华社", "https://www.news.cn/", ["news.cn"])
+    meeting_id, add_item = _build_meeting_catalog(sessions, xinhua_id)
+    item_a = add_item(
+        "https://www.news.cn/politics/20221214/a.html",
+        "https://www.news.cn/politics/20221214/a.html",
+    )
+    item_b = add_item(
+        "https://www.news.cn/politics/20221214/b.html",
+        "https://www.news.cn/politics/20221214/b.html",
+    )
+    published = datetime(2022, 12, 14, 18, 0, tzinfo=SHANGHAI)
+    first = article_record(
+        xinhua_id,
+        meeting_id,
+        title="中共中央办公厅 国务院办公厅印发《乡村振兴责任制实施办法》",
+        canonical_url="https://www.news.cn/politics/20221214/a.html",
+        published_at=published,
+        content_text="新华社北京12月14日电 乡村振兴责任制实施办法印发。",
+    )
+    second = article_record(
+        xinhua_id,
+        meeting_id,
+        title="中共中央 国务院印发《扩大内需战略规划纲要（2022－2035年）》",
+        canonical_url="https://www.news.cn/politics/20221214/b.html",
+        published_at=published,
+        content_text="新华社北京12月14日电 扩大内需战略规划纲要印发。",
+    )
+
+    service = PolicyService(sessions)
+    assert service.upsert(first, task_item_id=item_a).outcome == "stored"
+    assert service.upsert(second, task_item_id=item_b).outcome == "stored"
+    with sessions() as database:
+        assert database.scalar(select(func.count()).select_from(Policy)) == 2
 
 
 def test_source_priority_orders_xinhua_above_people_cn_above_cctv() -> None:

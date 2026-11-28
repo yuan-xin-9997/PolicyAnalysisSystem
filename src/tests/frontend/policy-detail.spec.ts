@@ -36,6 +36,7 @@ const detailOverrides = {
   publisher: '新华社',
   category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
   source: { id: 1, code: 'xinhua', name: '新华网' },
+  occurred_on: '2026-07-30',
   published_at: '2026-07-30T06:00:00Z',
   first_crawled_at: '2026-07-31T04:00:00Z',
   last_crawled_at: '2026-07-31T04:00:00Z',

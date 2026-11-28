@@ -545,10 +545,57 @@ def test_policy_detail_is_plain_json_text_and_hides_internal_fields(
     assert body["category"] == {"id": policy_records["economy"], "code": "economy", "name": "经济工作"}
     assert body["source"] == {"id": policy_records["xinhua"], "code": "xinhua", "name": "新华网"}
     assert body["latest_task_id"] == policy_records["task_id"]
+    assert body["occurred_on"] == "2026-07-29"
     assert body["published_at"].endswith(("Z", "+00:00"))
     serialized = json.dumps(body, ensure_ascii=False)
     for hidden in ("webfetch_artifact_id", "artifact-api-2", "allowed_domains_json", "_sa_instance_state"):
         assert hidden not in serialized
+
+
+def test_merged_policy_is_hidden_from_reads_and_detail_resolves_to_canonical(
+    policy_api_runtime: tuple[FastAPI, sessionmaker[Session], Path, Engine],
+    policy_records: dict[str, object],
+    client_context: Callable[..., AbstractContextManager[TestClient]],
+) -> None:
+    app, sessions, _password_file, _engine = policy_api_runtime
+    policy_id = int(policy_records["policy_ids"][0])  # type: ignore[index]
+    with sessions.begin() as database:
+        canonical = database.get(Policy, policy_id)
+        assert canonical is not None
+        duplicate = Policy(
+            source_id=canonical.source_id,
+            category_id=canonical.category_id,
+            title=f"新华社消息丨{canonical.title}",
+            canonical_url="https://www.news.cn/politics/20260730/duplicate.html",
+            publisher=canonical.publisher,
+            occurred_on=canonical.occurred_on,
+            published_at=canonical.published_at,
+            content_text=canonical.content_text,
+            content_hash=canonical.content_hash,
+            webfetch_artifact_id="artifact-duplicate",
+            first_crawled_at=canonical.first_crawled_at,
+            last_crawled_at=canonical.last_crawled_at,
+            merged_into_policy_id=canonical.id,
+        )
+        database.add(duplicate)
+        database.flush()
+        duplicate_id = duplicate.id
+
+    with client_context(app) as admin:
+        _login(admin, "admin", "admin123")
+        page = admin.get("/api/v1/policies", params={"page_size": 100})
+        timeline = admin.get("/api/v1/policies/timeline")
+        detail = admin.get(f"/api/v1/policies/{duplicate_id}")
+
+    assert page.status_code == 200
+    assert page.json()["total"] == 3
+    assert all(item["id"] != duplicate_id for item in page.json()["items"])
+    assert timeline.status_code == 200
+    assert timeline.json()["total"] == 3
+    assert all(item["id"] != duplicate_id for item in timeline.json()["items"])
+    assert detail.status_code == 200
+    assert detail.json()["id"] == policy_id
+    assert detail.json()["title"] == canonical.title
 
 
 def test_missing_policy_uses_safe_404_envelope(

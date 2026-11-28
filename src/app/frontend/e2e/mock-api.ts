@@ -112,6 +112,7 @@ function policyPage(): object {
         publisher: '新华社',
         category: category(),
         source: source(),
+        occurred_on: '2026-07-31',
         published_at: '2026-07-31T01:00:00Z',
         first_crawled_at: '2026-07-31T04:00:00Z',
         last_crawled_at: '2026-07-31T04:00:00Z',
