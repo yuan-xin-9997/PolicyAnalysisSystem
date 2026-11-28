@@ -10,6 +10,16 @@ import {
 } from '../navigation'
 import { useAuthStore } from '../stores/auth'
 
+const CACHED_VIEWS = [
+  'PolicyListView',
+  'PolicyGraphView',
+  'TaskListView',
+  'RuleListView',
+  'UsersView',
+  'SettingsView',
+  'AiAccessView',
+]
+
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
@@ -194,7 +204,11 @@ async function signOut(): Promise<void> {
     </aside>
 
     <main class="workspace">
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <KeepAlive :include="CACHED_VIEWS">
+          <component :is="Component" />
+        </KeepAlive>
+      </RouterView>
     </main>
   </div>
 </template>

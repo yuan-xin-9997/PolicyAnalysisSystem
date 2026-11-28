@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
+import PageLoading from '../../components/PageLoading.vue'
 import type { CreateAnalysisTaskResponse, Page, PolicyFilterOptions, PolicySummary } from '../../api/types'
 import { formatBeijingTime } from '../../utils/time'
 import {
@@ -11,6 +12,8 @@ import {
   toPolicyApiQuery,
   type PolicyQueryForm,
 } from './policy-query'
+
+defineOptions({ name: 'PolicyListView' })
 
 const route = useRoute()
 const router = useRouter()
@@ -95,9 +98,25 @@ onMounted(() => {
   void Promise.all([loadFilterOptions(), loadPolicies()])
 })
 
+const viewActive = ref(true)
+let activatedBefore = false
+onActivated(() => {
+  viewActive.value = true
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  Object.assign(form, fromRouteQuery(route.query))
+  void Promise.all([loadFilterOptions(), loadPolicies()])
+})
+onDeactivated(() => {
+  viewActive.value = false
+})
+
 watch(
   () => route.query,
   (query) => {
+    if (!viewActive.value) return
     Object.assign(form, fromRouteQuery(query))
     void loadPolicies()
   },
@@ -281,8 +300,8 @@ function sortButtonLabel(label: string, sortBy: PolicyQueryForm['sortBy']): stri
 
     <p v-if="filterErrorMessage" role="alert" class="filter-error">{{ filterErrorMessage }}</p>
 
-    <p v-if="loading" role="status" class="state-card">正在加载政策</p>
-    <p v-else-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
+    <PageLoading v-if="loading && policies.length === 0" label="正在加载政策" />
+    <p v-else-if="errorMessage && policies.length === 0" role="alert" class="state-card error-state">{{ errorMessage }}</p>
     <p v-else-if="policies.length === 0" class="state-card">暂无政策</p>
     <div v-else class="table-wrap" tabindex="0" aria-label="政策列表，可横向滚动">
       <table class="data-table">

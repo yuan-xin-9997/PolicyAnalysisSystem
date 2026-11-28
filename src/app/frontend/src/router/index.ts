@@ -68,7 +68,13 @@ export function createPolicyRouter(
   pinia: Pinia,
   history: RouterHistory = createWebHistory(),
 ): Router {
-  const router = createRouter({ history, routes })
+  const router = createRouter({
+    history,
+    routes,
+    scrollBehavior(_to, _from, savedPosition) {
+      return savedPosition ?? { top: 0 }
+    },
+  })
 
   router.beforeEach(async (to) => {
     const auth = useAuthStore(pinia)

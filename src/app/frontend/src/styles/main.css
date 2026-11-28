@@ -333,3 +333,14 @@ button:disabled { cursor: not-allowed; opacity: .62; }
   .range-heading button { margin-left: 0; }
   .range-handle { width: 18px; min-width: 18px; }
 }
+
+.page-loading { display: grid; gap: 16px; min-height: 300px; align-content: start; padding: 24px; border: 1px dashed #c8d4cd; border-radius: 14px; background: #f8faf8; }
+.page-loading-head { display: flex; align-items: center; gap: 10px; color: #5e6b65; font-size: 13px; }
+.loading-spinner { width: 16px; height: 16px; border: 2px solid #c8d4cd; border-top-color: #21604e; border-radius: 50%; animation: loading-spin .8s linear infinite; }
+.page-loading-rows { display: grid; gap: 10px; }
+.page-loading-row { display: block; height: 38px; border-radius: 8px; background: linear-gradient(90deg, #eef2ee 25%, #f7f9f7 50%, #eef2ee 75%); background-size: 200% 100%; animation: loading-shimmer 1.2s ease-in-out infinite; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@keyframes loading-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner, .page-loading-row { animation: none; }
+}

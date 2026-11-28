@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 
 import { ApiError, apiRequest } from '../api/client'
+import PageLoading from '../components/PageLoading.vue'
 
 interface SettingsResponse {
   values: Record<string, unknown>
@@ -15,6 +16,8 @@ interface SettingRow {
   source: string
 }
 
+defineOptions({ name: 'SettingsView' })
+
 const response = ref<SettingsResponse | null>(null)
 const loading = ref(true)
 const errorMessage = ref('')
@@ -24,6 +27,15 @@ const rows = computed<SettingRow[]>(() =>
 const SENSITIVE_KEY = /(password|secret|token|api_key)/i
 
 onMounted(loadSettings)
+
+let activatedBefore = false
+onActivated(() => {
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  void loadSettings()
+})
 
 async function loadSettings(): Promise<void> {
   loading.value = true
@@ -106,8 +118,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
       </span>
     </header>
 
-    <p v-if="loading" role="status" class="state-card">正在加载系统配置…</p>
-    <p v-else-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
+    <PageLoading v-if="loading && !response" label="正在加载系统配置…" />
+    <p v-else-if="errorMessage && !response" role="alert" class="state-card error-state">{{ errorMessage }}</p>
     <p v-else-if="rows.length === 0" class="state-card">暂无配置</p>
     <div v-else class="table-wrap">
       <table>

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
+import PageLoading from '../../components/PageLoading.vue'
 import type { CollectionRule, PolicyCategory, SourceSummary } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
 import { formatBeijingTime } from '../../utils/time'
 import RuleFormDialog from './RuleFormDialog.vue'
+
+defineOptions({ name: 'RuleListView' })
 
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.user?.role === 'admin')
@@ -20,6 +23,15 @@ const editingRuleId = ref<number | null>(null)
 const editingRule = computed(() => rules.value.find((rule) => rule.id === editingRuleId.value) ?? null)
 
 onMounted(() => {
+  void loadAll()
+})
+
+let activatedBefore = false
+onActivated(() => {
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
   void loadAll()
 })
 
@@ -67,9 +79,9 @@ function startEditing(rule: CollectionRule): void {
       <RouterLink to="/tasks">返回任务中心</RouterLink>
     </div>
 
-    <p v-if="loading" role="status" class="state-card">正在加载采集配置</p>
-    <p v-else-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
-    <template v-else>
+    <PageLoading v-if="loading && rules.length === 0" label="正在加载采集配置" />
+    <p v-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
+    <template v-if="rules.length > 0 || (!loading && !errorMessage)">
       <RuleFormDialog
         v-if="isAdmin"
         :key="editingRule?.id ?? 'create'"

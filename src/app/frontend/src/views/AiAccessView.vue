@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 
 import { ApiError, apiRequest } from '../api/client'
+import PageLoading from '../components/PageLoading.vue'
 import { clientExample, type AccessInfo, type Credential, type CredentialPage, type IssuedCredential } from '../api/ai-access'
 import { useAuthStore } from '../stores/auth'
 import { formatBeijingTime } from '../utils/time'
+
+defineOptions({ name: 'AiAccessView' })
 
 const info = ref<AccessInfo | null>(null)
 const auth = useAuthStore()
@@ -44,6 +47,19 @@ onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('pagehide', onPageHide)
   clock = setInterval(() => { now.value = Date.now() }, 1000)
+})
+let activatedBefore = false
+onActivated(() => {
+  if (!clock) clock = setInterval(() => { now.value = Date.now() }, 1000)
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  void load()
+})
+onDeactivated(() => {
+  clearInterval(clock)
+  clock = undefined
 })
 onBeforeUnmount(() => {
   disposed = true
@@ -186,7 +202,7 @@ function scopeLabel(code: string): string { return info.value?.scopes.find(scope
     </header>
     <p v-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
     <p v-if="successMessage" role="status">{{ successMessage }}</p>
-    <p v-if="loading" role="status">正在加载 AI 接入…</p>
+    <PageLoading v-if="loading && !info" label="正在加载 AI 接入…" />
     <button v-if="errorMessage && !info" type="button" @click="load()">重试加载</button>
     <template v-if="info">
       <form aria-label="创建 AI 凭据" class="ai-card" @submit.prevent="create">

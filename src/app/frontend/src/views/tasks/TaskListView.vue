@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
 import type { CollectionRule, CrawlTask, Page, TaskStatus } from '../../api/types'
+import PageLoading from '../../components/PageLoading.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { useAuthStore } from '../../stores/auth'
 import { formatBeijingTime } from '../../utils/time'
+
+defineOptions({ name: 'TaskListView' })
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -29,6 +32,15 @@ const tasks = ref<CrawlTask[]>([])
 const total = ref(0)
 
 onMounted(() => {
+  void loadTasks()
+})
+
+let activatedBefore = false
+onActivated(() => {
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
   void loadTasks()
 })
 
@@ -159,10 +171,10 @@ async function triggerManualTask(): Promise<void> {
       </div>
     </form>
 
-    <p v-if="loading" role="status" class="state-card">正在加载任务</p>
-    <p v-else-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
-    <p v-else-if="tasks.length === 0" class="state-card">暂无任务</p>
-    <div v-else class="table-wrap" tabindex="0" aria-label="任务列表，可横向滚动">
+    <PageLoading v-if="loading && tasks.length === 0" label="正在加载任务" />
+    <p v-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
+    <p v-if="!loading && !errorMessage && tasks.length === 0" class="state-card">暂无任务</p>
+    <div v-if="tasks.length > 0" class="table-wrap" tabindex="0" aria-label="任务列表，可横向滚动">
       <table class="data-table">
       <thead>
         <tr>

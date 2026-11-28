@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref } from 'vue'
 
 import { ApiError, apiRequest } from '../api/client'
+import PageLoading from '../components/PageLoading.vue'
 import type { PageCode, UserRole } from '../stores/auth'
 import { PAGE_NAVIGATION_ITEMS } from '../navigation'
 
@@ -22,6 +23,8 @@ interface UsersResponse {
   sort_order: string
 }
 
+defineOptions({ name: 'UsersView' })
+
 const users = ref<ManagedUser[]>([])
 const total = ref(0)
 const loading = ref(true)
@@ -33,6 +36,15 @@ const passwordForms = reactive<Record<string, { password: string; confirmation: 
 const pageOptions = computed(() => PAGE_NAVIGATION_ITEMS)
 
 onMounted(loadUsers)
+
+let activatedBefore = false
+onActivated(() => {
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  void loadUsers()
+})
 
 async function loadUsers(): Promise<void> {
   loading.value = true
@@ -154,8 +166,8 @@ async function mutate(operation: () => Promise<void>): Promise<void> {
       <span class="count-chip">{{ total }} 个账户</span>
     </header>
 
-    <p v-if="loading" role="status" class="state-card">正在加载用户…</p>
-    <p v-else-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
+    <PageLoading v-if="loading && users.length === 0" label="正在加载用户…" />
+    <p v-if="errorMessage" role="alert" class="state-card error-state">{{ errorMessage }}</p>
     <p v-if="successMessage" role="status" class="state-card">{{ successMessage }}</p>
 
     <form class="form-card" aria-label="新增用户" @submit.prevent="createUser">
@@ -186,7 +198,7 @@ async function mutate(operation: () => Promise<void>): Promise<void> {
       <button type="submit">创建用户</button>
     </form>
 
-    <p v-if="!loading && users.length === 0" class="state-card">暂无用户</p>
+    <p v-if="!loading && !errorMessage && users.length === 0" class="state-card">暂无用户</p>
     <div v-else-if="users.length > 0" class="table-wrap">
       <table>
         <thead>

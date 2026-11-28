@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
+import PageLoading from '../../components/PageLoading.vue'
 import type { PolicyReference, PolicyTimeline, PolicyTimelinePoint } from '../../api/types'
 import { formatBeijingDate, formatBeijingTime } from '../../utils/time'
 
@@ -69,6 +70,8 @@ interface DragState {
   originEnd: number
   trackWidth: number
 }
+
+defineOptions({ name: 'PolicyGraphView' })
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -577,6 +580,46 @@ onBeforeUnmount(() => {
 })
 
 onMounted(loadTimeline)
+
+let activatedBefore = false
+onActivated(() => {
+  if (!activatedBefore) {
+    activatedBefore = true
+    return
+  }
+  void refreshTimeline()
+})
+
+async function refreshTimeline(): Promise<void> {
+  if (loading.value) return
+  const previousCategories = selectedCategoryIds.value.slice()
+  const previousRange = selectedRange.value
+  try {
+    const response = await apiRequest<PolicyTimeline>('/policies/timeline')
+    points.value = response.items
+    total.value = response.total
+    truncated.value = response.truncated
+    const validIds = new Set(categories.value.map((category) => category.id))
+    selectedCategoryIds.value =
+      previousCategories.length === 0
+        ? []
+        : previousCategories.filter((categoryId) => validIds.has(categoryId))
+    const full = fullRange.value
+    if (full) {
+      const start = previousRange
+        ? clamp(previousRange.start, full.start, full.end)
+        : full.start
+      const end = previousRange ? clamp(previousRange.end, start, full.end) : full.end
+      selectedStart.value = start
+      selectedEnd.value = end
+    }
+    if (focusedPolicy.value && !visiblePoints.value.some((point) => point.id === focusedPolicy.value?.id)) {
+      focusedPolicy.value = null
+    }
+  } catch {
+    // Keep the cached chart visible when a background refresh fails.
+  }
+}
 </script>
 
 <template>
@@ -590,8 +633,8 @@ onMounted(loadTimeline)
       <span v-if="!loading" class="count-chip">{{ visibleCount }} / {{ total }} 篇</span>
     </header>
 
-    <p v-if="loading" role="status" class="state-card">正在加载政策图谱…</p>
-    <template v-else-if="errorMessage">
+    <PageLoading v-if="loading && points.length === 0" label="正在加载政策图谱…" />
+    <template v-else-if="errorMessage && points.length === 0">
       <p role="alert" class="state-card error-state">{{ errorMessage }}</p>
       <div class="graph-actions">
         <button type="button" @click="loadTimeline">重试</button>
