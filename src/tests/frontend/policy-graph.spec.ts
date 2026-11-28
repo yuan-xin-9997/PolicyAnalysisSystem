@@ -152,6 +152,71 @@ describe('政策图谱', () => {
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/policies/7'))
   })
 
+  it('最近3年/1年/3个月/1个月快捷时间筛选可切换并可恢复全部', async () => {
+    const items = [
+      {
+        id: 1,
+        title: '2021 年会议',
+        category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
+        publisher: '新华社',
+        published_at: '2021-01-01T02:00:00Z',
+      },
+      {
+        id: 2,
+        title: '2024 年会议',
+        category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
+        publisher: '新华社',
+        published_at: '2024-01-01T02:00:00Z',
+      },
+      {
+        id: 3,
+        title: '2026 年 6 月会议',
+        category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
+        publisher: '新华社',
+        published_at: '2026-06-01T02:00:00Z',
+      },
+      {
+        id: 4,
+        title: '2026 年 8 月会议',
+        category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议' },
+        publisher: '新华社',
+        published_at: '2026-08-15T02:00:00Z',
+      },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse(timelineResponse({ items, total: 4 }))),
+    )
+
+    await renderGraph()
+    await screen.findByText('4 / 4 篇')
+
+    await fireEvent.click(screen.getByRole('button', { name: '最近3年' }))
+    expect(await screen.findByText('3 / 4 篇')).toBeInTheDocument()
+    expect(screen.getByText('2023-08-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
+
+    await fireEvent.click(screen.getByRole('button', { name: '最近1年' }))
+    expect(await screen.findByText('2 / 4 篇')).toBeInTheDocument()
+    expect(screen.getByText('2025-08-15 至 2026-08-15')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '最近3个月' }))
+    expect(await screen.findByText('2 / 4 篇')).toBeInTheDocument()
+    expect(screen.getByText('2026-05-15 至 2026-08-15')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '最近1个月' }))
+    expect(await screen.findByText('1 / 4 篇')).toBeInTheDocument()
+    expect(screen.getByText('2026-07-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '最近1个月' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    expect(await screen.findByText('4 / 4 篇')).toBeInTheDocument()
+    expect(screen.getAllByTestId('timeline-point')).toHaveLength(4)
+  })
+
   it('展示空库、超限提示和失败重试', async () => {
     const fetchMock = vi
       .fn()

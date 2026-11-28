@@ -17,6 +17,17 @@ const MIN_POINT_GAP = 26
 const SIDE_PADDING = 44
 const MIN_CHART_WIDTH = 760
 const MIN_RANGE_MS = 3 * DAY_MS
+interface RangePreset {
+  key: string
+  label: string
+  months: number
+}
+const RANGE_PRESETS: readonly RangePreset[] = [
+  { key: '3y', label: '最近3年', months: 36 },
+  { key: '1y', label: '最近1年', months: 12 },
+  { key: '3m', label: '最近3个月', months: 3 },
+  { key: '1m', label: '最近1个月', months: 1 },
+]
 const PALETTE = [
   '#1f6f5c',
   '#b45f06',
@@ -160,6 +171,17 @@ const rangeLabel = computed(() =>
     ? `${formatBeijingDate(selectedRange.value.start)} 至 ${formatBeijingDate(selectedRange.value.end)}`
     : '',
 )
+const activePresetKey = computed(() => {
+  const full = fullRange.value
+  const range = selectedRange.value
+  if (!full || !range || range.end !== full.end) return ''
+  for (const preset of RANGE_PRESETS) {
+    const expectedStart = subtractBeijingMonths(full.end, preset.months)
+    if (expectedStart <= full.start) continue
+    if (Math.abs(range.start - expectedStart) < 1000) return preset.key
+  }
+  return ''
+})
 const fullStartLabel = computed(() =>
   fullRange.value ? formatBeijingDate(fullRange.value.start) : '—',
 )
@@ -393,6 +415,31 @@ function addEdgeTicks(
       result.push({ x, label: formatBeijingEdge(timestamp, includeDay), major: true })
     }
   }
+}
+
+function subtractBeijingMonths(timestamp: number, months: number): number {
+  const shifted = new Date(timestamp + BEIJING_OFFSET_MS)
+  const target = new Date(
+    Date.UTC(
+      shifted.getUTCFullYear(),
+      shifted.getUTCMonth() - months,
+      1,
+      shifted.getUTCHours(),
+      shifted.getUTCMinutes(),
+      shifted.getUTCSeconds(),
+      shifted.getUTCMilliseconds(),
+    ),
+  )
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(shifted.getUTCDate(), lastDay))
+  return target.getTime() - BEIJING_OFFSET_MS
+}
+
+function applyRangePreset(preset: RangePreset): void {
+  const full = fullRange.value
+  if (!full) return
+  selectedStart.value = Math.max(full.start, subtractBeijingMonths(full.end, preset.months))
+  selectedEnd.value = full.end
 }
 
 function resetRange(): void {
@@ -681,7 +728,20 @@ async function refreshTimeline(): Promise<void> {
         <div class="range-heading">
           <strong id="range-control-title">时间范围</strong>
           <span>{{ rangeLabel }}</span>
-          <button type="button" @click="resetRange">全部</button>
+          <div class="range-presets" role="group" aria-label="快捷时间范围">
+            <button
+              v-for="preset in RANGE_PRESETS"
+              :key="preset.key"
+              type="button"
+              :class="{ active: activePresetKey === preset.key }"
+              :aria-pressed="activePresetKey === preset.key"
+              :disabled="!fullRange"
+              @click="applyRangePreset(preset)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+          <button type="button" class="range-reset" @click="resetRange">全部</button>
         </div>
         <div
           ref="rangeTrack"
