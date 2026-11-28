@@ -72,6 +72,20 @@ def test_document_dateline_and_publication_fallback() -> None:
     assert fallback == date(2026, 10, 9)
 
 
+def test_document_issue_date_precedes_article_dateline() -> None:
+    occurred = derive_occurred_on(
+        "中共中央办公厅 国务院办公厅印发《乡村振兴责任制实施办法》",
+        (
+            "新华社北京12月13日电 近日，中共中央办公厅、国务院办公厅印发了"
+            "《乡村振兴责任制实施办法》。（2022年11月28日中共中央批准 "
+            "2022年11月28日中共中央办公厅、国务院办公厅发布）"
+        ),
+        datetime(2022, 12, 13, 16, 55, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2022, 11, 28)
+
+
 def test_dateline_with_beijing_city_keeps_two_digit_month() -> None:
     occurred = derive_occurred_on(
         "某政策文件",

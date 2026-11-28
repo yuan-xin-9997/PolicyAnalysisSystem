@@ -54,6 +54,7 @@ _MEETING_DATE = re.compile(
 _DATELINE = re.compile(r"新华社[^\d，。；\s]{0,16}\s*(\d{1,2})月(\d{1,2})日电")
 _CHINESE_DATE = re.compile(r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日")
 _ISO_DATE = re.compile(r"(20\d{2})-(\d{1,2})-(\d{1,2})")
+_DOCUMENT_DATE = re.compile(r"[（(](\d{4})年(\d{1,2})月(\d{1,2})日[^）)]{0,40}(?:发布|印发|批准)")
 
 
 def clean_title(title: str) -> str:
@@ -129,10 +130,18 @@ def derive_occurred_on(
     published = published_at.astimezone(BEIJING)
     published_date = published.date()
     lead = (content or "")[:600]
-    is_meeting = any(marker in clean_title(title) for marker in _MEETING_MARKERS)
+    cleaned_title = clean_title(title)
+    is_meeting = any(marker in cleaned_title for marker in _MEETING_MARKERS)
 
     if is_meeting:
         match = _MEETING_DATE.search(lead)
+        if match is not None:
+            resolved = _resolve_date(match.groups(), published_date)
+            if resolved is not None:
+                return resolved
+
+    if policy_event_signature(title)[0] == "document":
+        match = _DOCUMENT_DATE.search((content or "")[:1200])
         if match is not None:
             resolved = _resolve_date(match.groups(), published_date)
             if resolved is not None:
