@@ -191,6 +191,7 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 .sentiment-filter { flex: 0 0 230px; }
 .sentiment-chart-card { padding: 8px 6px 0; border: 1px solid #edf1ee; border-radius: 12px; background: #fff; }
 .sentiment-chart-card .chart-container { height: 420px; }
+.sentiment-hint { margin: 8px 0 0; color: #65736d; font-size: 12px; }
 .sentiment-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .sentiment-count { padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .sentiment-count.development { color: #8a4b08; background: #fff0df; }

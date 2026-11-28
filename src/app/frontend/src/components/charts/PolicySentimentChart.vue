@@ -1,12 +1,29 @@
 <script setup lang="ts">
-import type { EChartsOption } from 'echarts'
-import { computed } from 'vue'
+import type { ECharts, EChartsOption } from 'echarts'
+import { computed, onBeforeUnmount } from 'vue'
 
 import type { PolicySentimentPoint } from '../../api/types'
 import { formatBeijingDate } from '../../utils/time'
 import BaseChart from './BaseChart.vue'
 
 const props = defineProps<{ items: PolicySentimentPoint[] }>()
+const emit = defineEmits<{ openPolicy: [policyId: number] }>()
+let chartInstance: ECharts | null = null
+
+function bindChart(chart: ECharts): void {
+  chartInstance = chart
+  chart.on('dblclick', onDoubleClick)
+}
+
+function onDoubleClick(params: unknown): void {
+  const data = (params as { data?: ScatterData }).data
+  if (data?.policy) emit('openPolicy', data.policy.policy_id)
+}
+
+onBeforeUnmount(() => {
+  chartInstance?.off('dblclick', onDoubleClick)
+  chartInstance = null
+})
 
 const COLORS: Record<string, string> = {
   发展: '#b45f06',
@@ -30,10 +47,15 @@ const option = computed<EChartsOption>(() => {
   const first = timestamps.length ? Math.min(...timestamps) : Date.now() - 30 * 86_400_000
   const last = timestamps.length ? Math.max(...timestamps) : Date.now() + 30 * 86_400_000
   const padding = Math.max((last - first) * 0.03, 30 * 86_400_000)
+  const ordered = [...props.items].sort(
+    (left, right) =>
+      left.occurred_on.localeCompare(right.occurred_on) || left.policy_id - right.policy_id,
+  )
   const series = ['发展', '安全', '均衡'].map((label) => ({
     name: label,
     type: 'scatter' as const,
     symbolSize: 11,
+    cursor: 'pointer',
     itemStyle: { color: COLORS[label], opacity: 0.82 },
     emphasis: { scale: 1.5 },
     data: props.items
@@ -98,11 +120,15 @@ const option = computed<EChartsOption>(() => {
       { type: 'slider', xAxisIndex: 0, height: 16, bottom: 8 },
     ],
     series: [
-      ...series,
       {
-        name: '中性线',
+        name: '情绪走势',
         type: 'line',
-        data: [],
+        data: ordered.map((item) => [item.occurred_on, item.score]),
+        showSymbol: false,
+        connectNulls: true,
+        silent: true,
+        z: 1,
+        lineStyle: { color: '#8a938e', width: 1.5, opacity: 0.85 },
         markLine: {
           silent: true,
           symbol: 'none',
@@ -111,6 +137,7 @@ const option = computed<EChartsOption>(() => {
           data: [{ yAxis: 0 }],
         },
       },
+      ...series.map((item) => ({ ...item, z: 2 })),
     ],
   } as unknown as EChartsOption
 })
@@ -126,5 +153,5 @@ function escapeHtml(value: string): string {
 </script>
 
 <template>
-  <BaseChart :option="option" />
+  <BaseChart :option="option" @ready="bindChart" />
 </template>

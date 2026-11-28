@@ -18,6 +18,8 @@
     "paths": {
       "@/*": ["./src/*"],
       "vitest": ["./node_modules/vitest/dist/index.d.ts"],
+      "vue": ["./node_modules/vue/dist/vue.d.ts"],
+      "@vue/test-utils": ["./node_modules/@vue/test-utils/dist/src/index.d.ts"],
       "@testing-library/vue": ["./node_modules/@testing-library/vue/types/index.d.ts"],
       "pinia": ["./node_modules/pinia/dist/pinia.d.ts"],
       "vue-router": ["./node_modules/vue-router/dist/vue-router.d.mts"]

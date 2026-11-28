@@ -4,6 +4,7 @@ import type { EChartsOption } from 'echarts'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps<{ option: EChartsOption }>()
+const emit = defineEmits<{ ready: [chart: echarts.ECharts] }>()
 
 const container = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
@@ -22,6 +23,7 @@ onMounted(() => {
   if (container.value) {
     chart = echarts.init(container.value)
     render()
+    emit('ready', chart)
     window.addEventListener('resize', handleResize)
   }
 })

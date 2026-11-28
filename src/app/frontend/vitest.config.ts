@@ -17,6 +17,7 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@testing-library/vue': require.resolve('@testing-library/vue'),
+      '@vue/test-utils': require.resolve('@vue/test-utils'),
       pinia: require.resolve('pinia'),
       'vue-router': require.resolve('vue-router'),
     },

@@ -1,0 +1,75 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../app/frontend/src/components/charts/PolicySentimentChart.vue', () => ({
+  default: {
+    name: 'PolicySentimentChartStub',
+    emits: ['openPolicy'],
+    template: '<button data-testid="open-policy" @click="$emit(\'openPolicy\', 9)">open</button>',
+  },
+}))
+
+import AnalysisView from '../../app/frontend/src/views/analysis/AnalysisView.vue'
+
+function jsonResponse(body: object): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+describe('政策情绪图交互', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('图表双击政策点时跳转到政策详情', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL | Request) => {
+        if (String(input).includes('/analysis/sentiment')) {
+          return Promise.resolve(
+            jsonResponse({
+              categories: [{ id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 1 }],
+              category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 1 },
+              items: [
+                {
+                  policy_id: 9,
+                  title: '经济形势会议',
+                  occurred_on: '2024-09-26',
+                  published_at: '2024-09-26T06:00:00Z',
+                  score: 75,
+                  label: '发展',
+                  development_count: 20,
+                  security_count: 3,
+                  development_terms: [{ term: '经济', count: 14 }],
+                  security_terms: [],
+                },
+              ],
+              total: 1,
+            }),
+          )
+        }
+        return Promise.resolve(jsonResponse({ items: [], total: 0, page: 1, page_size: 20 }))
+      }),
+    )
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/analysis', name: 'analysis', component: AnalysisView },
+        {
+          path: '/policies/:policyId',
+          name: 'policy-detail',
+          component: { template: '<div>政策详情</div>' },
+        },
+      ],
+    })
+    await router.push('/analysis')
+
+    const wrapper = mount(AnalysisView, { global: { plugins: [router] } })
+    await flushPromises()
+    await wrapper.get('[data-testid="open-policy"]').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/policies/9')
+  })
+})

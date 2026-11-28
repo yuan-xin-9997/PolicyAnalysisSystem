@@ -176,6 +176,10 @@ function selectHistory(id: number): void {
   void router.push({ name: 'analysis', query: { taskId: String(id) } })
 }
 
+function openPolicy(policyId: number): void {
+  void router.push({ name: 'policy-detail', params: { policyId } })
+}
+
 function statusText(status: string): string {
   const map: Record<string, string> = {
     pending: '排队中',
@@ -245,8 +249,9 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
       <p v-else-if="sentimentLoading" class="state-card">正在计算政策用词情绪…</p>
       <template v-else-if="sentiment && sentiment.items.length > 0">
         <div class="sentiment-chart-card">
-          <PolicySentimentChart :items="sentiment.items" />
+          <PolicySentimentChart :items="sentiment.items" @open-policy="openPolicy" />
         </div>
+        <p class="sentiment-hint">同一类别政策按发生时间连线；双击圆点打开对应政策详情。</p>
         <div class="sentiment-summary" aria-live="polite">
           <span class="sentiment-count development">发展 {{ sentimentBreakdown.发展 }} 篇</span>
           <span class="sentiment-count security">安全 {{ sentimentBreakdown.安全 }} 篇</span>
