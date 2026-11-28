@@ -54,7 +54,8 @@ _MEETING_DATE = re.compile(
 _DATELINE = re.compile(r"新华社[^\d，。；\s]{0,16}\s*(\d{1,2})月(\d{1,2})日电")
 _CHINESE_DATE = re.compile(r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日")
 _ISO_DATE = re.compile(r"(20\d{2})-(\d{1,2})-(\d{1,2})")
-_DOCUMENT_DATE = re.compile(r"[（(](\d{4})年(\d{1,2})月(\d{1,2})日[^）)]{0,40}(?:发布|印发|批准)")
+_DOCUMENT_HEADER = re.compile(r"[（(]([^）)]{0,500}?(?:发布|印发|批准)[^）)]{0,200})[）)]")
+_FULL_DATE = re.compile(r"(20\d{2})年(\d{1,2})月(\d{1,2})日")
 
 
 def clean_title(title: str) -> str:
@@ -141,11 +142,9 @@ def derive_occurred_on(
                 return resolved
 
     if policy_event_signature(title)[0] == "document":
-        match = _DOCUMENT_DATE.search((content or "")[:1200])
-        if match is not None:
-            resolved = _resolve_date(match.groups(), published_date)
-            if resolved is not None:
-                return resolved
+        resolved = _document_header_date(content, published_date)
+        if resolved is not None:
+            return resolved
 
     match = _DATELINE.search(lead)
     if match is not None:
@@ -173,6 +172,25 @@ def derive_occurred_on(
                 return resolved
 
     return published_date
+
+
+def _document_header_date(content: str, published: date) -> date | None:
+    """Choose the latest release date from a document header parenthetical.
+
+    Revised regulations carry the original, revision and latest release dates
+    in one header, e.g. ``（2009年…发布 2026年…修订 2026年…发布）``. The
+    occurrence date is the latest release, not the first historical date.
+    """
+
+    header = _DOCUMENT_HEADER.search((content or "")[:1200])
+    if header is None:
+        return None
+    candidates: list[date] = []
+    for match in _FULL_DATE.finditer(header.group(1)):
+        resolved = _resolve_date(match.groups(), published)
+        if resolved is not None and resolved <= published:
+            candidates.append(resolved)
+    return max(candidates) if candidates else None
 
 
 def _resolve_date(groups: tuple[str | None, ...], published: date) -> date | None:

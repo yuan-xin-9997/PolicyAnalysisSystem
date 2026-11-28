@@ -86,6 +86,22 @@ def test_document_issue_date_precedes_article_dateline() -> None:
     assert occurred == date(2022, 11, 28)
 
 
+def test_revised_document_uses_latest_release_date() -> None:
+    occurred = derive_occurred_on(
+        "受权发布丨中共中央办公厅 国务院办公厅印发《党政领导干部生态环境损害责任追究办法》",
+        (
+            "新华社北京8月25日电 近日，中共中央办公厅、国务院办公厅印发了"
+            "《党政领导干部生态环境损害责任追究办法》。（2015年8月9日中共中央批准 "
+            "2015年8月9日中共中央办公厅、国务院办公厅发布 "
+            "2026年7月9日中共中央政治局常委会会议修订 "
+            "2026年8月3日中共中央办公厅、国务院办公厅发布）"
+        ),
+        datetime(2026, 8, 25, 9, 24, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2026, 8, 3)
+
+
 def test_dateline_with_beijing_city_keeps_two_digit_month() -> None:
     occurred = derive_occurred_on(
         "某政策文件",
