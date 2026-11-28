@@ -696,30 +696,7 @@ async function refreshTimeline(): Promise<void> {
         <h1 id="policy-graph-title">政策图谱</h1>
         <p>按具体发布时间把政策放到时间轴上；不同类别使用不同颜色和图标，可复选要显示的类别。</p>
       </div>
-      <div v-if="fullRange" class="graph-header-actions">
-        <span v-if="!loading" class="count-chip">{{ visibleCount }} / {{ total }} 篇</span>
-        <div class="range-presets graph-range-presets" role="group" aria-label="快捷时间范围">
-          <button
-            v-for="preset in RANGE_PRESETS"
-            :key="preset.key"
-            type="button"
-            :aria-label="preset.ariaLabel"
-            :class="{ active: activePresetKey === preset.key }"
-            :aria-pressed="activePresetKey === preset.key"
-            @click="applyRangePreset(preset)"
-          >
-            {{ preset.label }}
-          </button>
-          <button
-            type="button"
-            :class="{ active: isFullRange }"
-            :aria-pressed="isFullRange"
-            @click="resetRange"
-          >
-            全部
-          </button>
-        </div>
-      </div>
+      <span v-if="!loading" class="count-chip">{{ visibleCount }} / {{ total }} 篇</span>
     </header>
 
     <PageLoading v-if="loading && points.length === 0" label="正在加载政策图谱…" />
@@ -760,6 +737,95 @@ async function refreshTimeline(): Promise<void> {
             清空
           </button>
         </div>
+      </section>
+
+      <section
+        v-if="fullRange && selectedRange"
+        class="range-control"
+        aria-labelledby="range-control-title"
+      >
+        <div class="range-heading">
+          <strong id="range-control-title">时间范围</strong>
+          <span class="range-help">拖动两端调整起止，拖动中间平移；也可用方向键微调。</span>
+          <div class="range-presets" role="group" aria-label="快捷时间范围">
+            <button
+              v-for="preset in RANGE_PRESETS"
+              :key="preset.key"
+              type="button"
+              :aria-label="preset.ariaLabel"
+              :class="{ active: activePresetKey === preset.key }"
+              :aria-pressed="activePresetKey === preset.key"
+              @click="applyRangePreset(preset)"
+            >
+              {{ preset.label }}
+            </button>
+            <button
+              type="button"
+              :class="{ active: isFullRange }"
+              :aria-pressed="isFullRange"
+              @click="resetRange"
+            >
+              全部
+            </button>
+          </div>
+        </div>
+        <div
+          ref="rangeTrack"
+          class="range-track"
+          data-testid="range-track"
+          @pointerdown="onTrackPointerDown"
+        >
+          <span
+            v-for="mark in brushMarks"
+            :key="mark.id"
+            class="brush-mark"
+            :style="{ left: mark.left, backgroundColor: mark.color }"
+            :title="mark.title"
+          ></span>
+          <div
+            class="range-window"
+            :style="selectionStyle"
+            @pointerdown.stop="beginDrag('move', $event)"
+          >
+            <button
+              class="range-handle"
+              type="button"
+              aria-label="调整起始时间"
+              @pointerdown.stop="beginDrag('start', $event)"
+              @keydown.left.prevent="nudgeRange('start', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('start', 1, $event.shiftKey)"
+            ></button>
+            <button
+              class="range-grip"
+              type="button"
+              aria-label="左右移动时间范围"
+              @pointerdown.stop="beginDrag('move', $event)"
+              @keydown.left.prevent="nudgeRange('move', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('move', 1, $event.shiftKey)"
+            ></button>
+            <button
+              class="range-handle"
+              type="button"
+              aria-label="调整结束时间"
+              @pointerdown.stop="beginDrag('end', $event)"
+              @keydown.left.prevent="nudgeRange('end', -1, $event.shiftKey)"
+              @keydown.right.prevent="nudgeRange('end', 1, $event.shiftKey)"
+            ></button>
+          </div>
+        </div>
+        <div class="range-ends">
+          <span>{{ fullStartLabel }}</span>
+          <span>{{ fullEndLabel }}</span>
+        </div>
+      </section>
+
+      <section v-if="selectedRange" class="range-summary" aria-label="区间统计">
+        <div class="range-summary-main" aria-live="polite">
+          <span class="range-summary-label">区间统计</span>
+          <strong>{{ rangeSummaryLabel }}</strong>
+          <span>{{ visibleCount }} 篇 · {{ visibleCategoryCount }} 个类别</span>
+        </div>
+        <button type="button" :disabled="isFullRange" @click="resetRange">清除选择</button>
       </section>
 
       <div class="timeline-focus" :class="{ muted: !focusedPolicy }">
@@ -878,76 +944,8 @@ async function refreshTimeline(): Promise<void> {
           </div>
         </div>
       </div>
-      <section
-        v-if="fullRange && selectedRange"
-        class="range-control"
-        aria-labelledby="range-control-title"
-      >
-        <div class="range-heading">
-          <strong id="range-control-title">时间范围</strong>
-          <span class="range-help">拖动两端调整起止，拖动中间平移；也可用方向键微调。</span>
-        </div>
-        <div
-          ref="rangeTrack"
-          class="range-track"
-          data-testid="range-track"
-          @pointerdown="onTrackPointerDown"
-        >
-          <span
-            v-for="mark in brushMarks"
-            :key="mark.id"
-            class="brush-mark"
-            :style="{ left: mark.left, backgroundColor: mark.color }"
-            :title="mark.title"
-          ></span>
-          <div
-            class="range-window"
-            :style="selectionStyle"
-            @pointerdown.stop="beginDrag('move', $event)"
-          >
-            <button
-              class="range-handle"
-              type="button"
-              aria-label="调整起始时间"
-              @pointerdown.stop="beginDrag('start', $event)"
-              @keydown.left.prevent="nudgeRange('start', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('start', 1, $event.shiftKey)"
-            ></button>
-            <button
-              class="range-grip"
-              type="button"
-              aria-label="左右移动时间范围"
-              @pointerdown.stop="beginDrag('move', $event)"
-              @keydown.left.prevent="nudgeRange('move', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('move', 1, $event.shiftKey)"
-            ></button>
-            <button
-              class="range-handle"
-              type="button"
-              aria-label="调整结束时间"
-              @pointerdown.stop="beginDrag('end', $event)"
-              @keydown.left.prevent="nudgeRange('end', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('end', 1, $event.shiftKey)"
-            ></button>
-          </div>
-        </div>
-        <div class="range-ends">
-          <span>{{ fullStartLabel }}</span>
-          <span>{{ fullEndLabel }}</span>
-        </div>
-      </section>
-
-      <section v-if="selectedRange" class="range-summary" aria-label="区间统计">
-        <div class="range-summary-main" aria-live="polite">
-          <span class="range-summary-label">区间统计</span>
-          <strong>{{ rangeSummaryLabel }}</strong>
-          <span>{{ visibleCount }} 篇 · {{ visibleCategoryCount }} 个类别</span>
-        </div>
-        <button type="button" :disabled="isFullRange" @click="resetRange">清除选择</button>
-      </section>
-
       <p class="timeline-hint">
-        时间轴按北京时间显示；拖动时间范围调整起止，拖动中间平移；也可用方向键微调。
+        时间轴按北京时间显示；拖动上方时间范围调整起止，拖动中间平移；也可用方向键微调。
       </p>
     </template>
   </section>
