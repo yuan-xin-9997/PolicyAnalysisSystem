@@ -38,6 +38,18 @@ curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" \
 
 ## 2. 接口
 
+### 简化认证（固定 Bearer，适合服务端到服务端）
+
+如果对方系统不方便实现 OAuth 刷新，可以直接把凭据密钥作为 Bearer 调用；该密钥只读、只能访问 `analysis:read` 范围：
+
+```http
+GET /api/v1/analysis/policy-sentiment
+Authorization: Bearer <client_secret>
+```
+
+这种方式不会自动过期，凭据有效期见创建时设置；请把密钥放入对方的密钥管理服务，不要写入前端或公开仓库。生产优先使用下面的短期 OAuth 令牌。
+
+
 ```http
 GET /api/v1/analysis/policy-sentiment
 Authorization: Bearer <access_token>
@@ -172,3 +184,65 @@ curl -sS \
 - `5xx`：服务端异常，建议指数退避重试。
 
 接口的 OpenAPI 文档可在系统 `/docs` 查看。
+
+## 5. Python 接入示例
+
+以下示例使用 `httpx`，自动获取令牌、分页拉取全部政策，并按上一轮 `generated_at` 做增量同步。实际接入时把凭据放进环境变量或密钥管理服务，不要写入代码仓库。
+
+```python
+import os
+from datetime import datetime, timezone
+
+import httpx
+
+BASE = "https://policy.yuan-xin.top"
+TOKEN_URL = BASE + "/oauth/token"
+RESOURCE = BASE + "/mcp/"
+CLIENT_ID = os.environ["POLICY_SENTIMENT_CLIENT_ID"]
+CLIENT_SECRET = os.environ["POLICY_SENTIMENT_CLIENT_SECRET"]
+
+
+def fetch_token() -> str:
+    response = httpx.post(
+        TOKEN_URL,
+        data={
+            "grant_type": "client_credentials",
+            "client_id": CLIENT_ID,
+            "client_secret": CLIENT_SECRET,
+            "resource": RESOURCE,
+            "scope": "analysis:read",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
+
+
+def fetch_all(updated_since: str | None = None) -> list[dict]:
+    token = fetch_token()
+    items: list[dict] = []
+    page = 1
+    while True:
+        params = {"page": page, "page_size": 500, "order": "asc"}
+        if updated_since:
+            params["updated_since"] = updated_since
+        response = httpx.get(
+            BASE + "/api/v1/analysis/policy-sentiment",
+            headers={"Authorization": f"Bearer {token}"},
+            params=params,
+            timeout=60,
+        )
+        response.raise_for_status()
+        body = response.json()
+        items.extend(body["items"])
+        if not body["has_more"]:
+            return items
+        page += 1
+
+
+if __name__ == "__main__":
+    # 首次全量；后续把这里替换为上一次成功响应的 generated_at。
+    rows = fetch_all()
+    print(f"pulled {len(rows)} policies")
+    print(rows[0] if rows else "no policies")
+```
