@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,11 +18,16 @@ from policy_analysis.analysis.schemas import (
     AnalysisTaskSummary,
     CreateAnalysisTaskResponse,
     PolicyComparisonReport,
+    PolicySentimentPoint,
+    PolicySentimentResult,
+    SentimentCategory,
+    SentimentTerm,
     WordFrequencyItem,
     WordFrequencyResult,
     WordRelationItem,
     WordRelationResult,
 )
+from policy_analysis.analysis.sentiment import analyze_sentiment
 from policy_analysis.core.errors import APIError
 
 
@@ -51,6 +57,61 @@ class AnalysisService:
                 raise APIError(status_code=404, code="POLICY_NOT_FOUND", message="部分政策不存在。") from None
             raise APIError(status_code=400, code=error.code, message=str(error)) from None
         return CreateAnalysisTaskResponse(task_id=task.id, status=task.status)
+
+    def policy_sentiment(self, category_id: int | None) -> PolicySentimentResult:
+        categories = [
+            SentimentCategory(
+                id=int(row["id"]),
+                code=str(row["code"]),
+                name=str(row["name"]),
+                policy_count=int(row["policy_count"]),
+            )
+            for row in self.repository.sentiment_categories()
+        ]
+        if category_id is None:
+            selected = categories[0] if categories else None
+        else:
+            selected = next((category for category in categories if category.id == category_id), None)
+            if selected is None:
+                raise APIError(
+                    status_code=404,
+                    code="POLICY_CATEGORY_NOT_FOUND",
+                    message="政策类别不存在或暂无可分析政策。",
+                )
+
+        items: list[PolicySentimentPoint] = []
+        if selected is not None:
+            for policy in self.repository.sentiment_policies(selected.id):
+                result = analyze_sentiment(policy.title, policy.content_text)
+                occurred_on = (
+                    policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
+                )
+                items.append(
+                    PolicySentimentPoint(
+                        policy_id=policy.id,
+                        title=policy.title,
+                        occurred_on=occurred_on.isoformat(),
+                        published_at=policy.published_at,
+                        score=result.score,
+                        label=result.label,
+                        development_count=result.development_count,
+                        security_count=result.security_count,
+                        development_terms=[
+                            SentimentTerm(term=term.term, count=term.count)
+                            for term in result.development_terms
+                        ],
+                        security_terms=[
+                            SentimentTerm(term=term.term, count=term.count) for term in result.security_terms
+                        ],
+                    )
+                )
+            items.sort(key=lambda item: (item.occurred_on, item.policy_id))
+        return PolicySentimentResult(
+            categories=categories,
+            category=selected,
+            items=items,
+            total=len(items),
+        )
 
     def get_comparison_report(self, task_id: int) -> PolicyComparisonReport:
         task = self.repository.get(task_id)

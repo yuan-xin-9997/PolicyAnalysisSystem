@@ -213,6 +213,38 @@ export interface WordRelationResult {
   nodes: string[]
 }
 
+export interface SentimentCategory {
+  id: number
+  code: string
+  name: string
+  policy_count: number
+}
+
+export interface SentimentTerm {
+  term: string
+  count: number
+}
+
+export interface PolicySentimentPoint {
+  policy_id: number
+  title: string
+  occurred_on: string
+  published_at: string
+  score: number
+  label: string
+  development_count: number
+  security_count: number
+  development_terms: SentimentTerm[]
+  security_terms: SentimentTerm[]
+}
+
+export interface PolicySentimentResult {
+  categories: SentimentCategory[]
+  category: SentimentCategory | null
+  items: PolicySentimentPoint[]
+  total: number
+}
+
 export interface AnalysisTaskLogItem {
   id: number
   level: 'debug' | 'info' | 'warning' | 'error'

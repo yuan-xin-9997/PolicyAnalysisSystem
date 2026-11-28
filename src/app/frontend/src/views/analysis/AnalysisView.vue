@@ -7,11 +7,13 @@ import type {
   AnalysisTaskPage,
   AnalysisTaskSummary,
   PolicyComparisonReport,
+  PolicySentimentResult,
   WordFrequencyResult,
   WordRelationResult,
 } from '../../api/types'
 import { formatBeijingTime } from '../../utils/time'
 import WordCloudChart from '../../components/charts/WordCloudChart.vue'
+import PolicySentimentChart from '../../components/charts/PolicySentimentChart.vue'
 import RelationGraphChart from '../../components/charts/RelationGraphChart.vue'
 
 type Tab = 'frequency' | 'cloud' | 'graph'
@@ -26,6 +28,10 @@ const relations = ref<WordRelationResult | null>(null)
 const logs = ref<AnalysisTaskLogPage | null>(null)
 const comparison = ref<PolicyComparisonReport | null>(null)
 const history = ref<AnalysisTaskSummary[]>([])
+const sentiment = ref<PolicySentimentResult | null>(null)
+const sentimentCategoryId = ref('')
+const sentimentLoading = ref(true)
+const sentimentError = ref('')
 const loadError = ref('')
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -39,6 +45,16 @@ const taskId = computed(() => {
 const isRunning = computed(
   () => task.value?.status === 'pending' || task.value?.status === 'running',
 )
+
+const sentimentBreakdown = computed(() => {
+  const counts = { 发展: 0, 安全: 0, 均衡: 0 }
+  for (const item of sentiment.value?.items ?? []) {
+    if (item.label === '发展' || item.label === '安全' || item.label === '均衡') {
+      counts[item.label] += 1
+    }
+  }
+  return counts
+})
 
 async function loadTask(): Promise<void> {
   if (taskId.value === null) return
@@ -108,9 +124,29 @@ async function pollTick(): Promise<void> {
   schedulePoll()
 }
 
+async function loadSentiment(categoryId = sentimentCategoryId.value): Promise<void> {
+  sentimentLoading.value = true
+  sentimentError.value = ''
+  try {
+    const query: Record<string, string | number> = {}
+    if (categoryId) query.category_id = categoryId
+    const result = await apiRequest<PolicySentimentResult>('/analysis/sentiment', { query })
+    sentiment.value = result
+    if (!sentimentCategoryId.value && result.category) {
+      sentimentCategoryId.value = String(result.category.id)
+    }
+  } catch (error) {
+    sentimentError.value =
+      error instanceof ApiError ? error.message : '政策用词情绪加载失败。'
+  } finally {
+    sentimentLoading.value = false
+  }
+}
+
 async function initialize(): Promise<void> {
   await Promise.all([
     loadHistory(),
+    loadSentiment(),
     (async () => {
       await loadTask()
       if (task.value && task.value.status === 'succeeded') {
@@ -176,6 +212,56 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
     </div>
 
     <p v-if="loadError" role="alert" class="state-card error-state">{{ loadError }}</p>
+
+    <section class="sentiment-section" aria-labelledby="sentiment-title">
+      <div class="sentiment-heading">
+        <div>
+          <span class="eyebrow">WORD SENTIMENT</span>
+          <h2 id="sentiment-title">政策用词情绪</h2>
+          <p>
+            按政策正文中的发展类与安全类词频，把每篇政策放在“安全 ←→ 发展”的轴上；
+            选择类别查看该类别的政策分布。
+          </p>
+        </div>
+        <label class="sentiment-filter">
+          政策类别
+          <select
+            v-model="sentimentCategoryId"
+            :disabled="sentimentLoading || !sentiment?.categories.length"
+            @change="loadSentiment(sentimentCategoryId)"
+          >
+            <option
+              v-for="category in sentiment?.categories ?? []"
+              :key="category.id"
+              :value="String(category.id)"
+            >
+              {{ category.name }}（{{ category.policy_count }} 篇）
+            </option>
+          </select>
+        </label>
+      </div>
+
+      <p v-if="sentimentError" role="alert" class="state-card error-state">{{ sentimentError }}</p>
+      <p v-else-if="sentimentLoading" class="state-card">正在计算政策用词情绪…</p>
+      <template v-else-if="sentiment && sentiment.items.length > 0">
+        <div class="sentiment-chart-card">
+          <PolicySentimentChart :items="sentiment.items" />
+        </div>
+        <div class="sentiment-summary" aria-live="polite">
+          <span class="sentiment-count development">发展 {{ sentimentBreakdown.发展 }} 篇</span>
+          <span class="sentiment-count security">安全 {{ sentimentBreakdown.安全 }} 篇</span>
+          <span class="sentiment-count balanced">均衡 {{ sentimentBreakdown.均衡 }} 篇</span>
+          <span class="sentiment-total">共 {{ sentiment.total }} 篇</span>
+        </div>
+      </template>
+      <p v-else class="state-card">该类别暂无可分析政策。</p>
+
+      <p class="sentiment-method">
+        评分方法：发展词与安全词按出现次数计分，
+        <code>(发展词 - 安全词) / (发展词 + 安全词) × 100</code>；
+        ±15 以内记为均衡。悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
+      </p>
+    </section>
 
     <div v-if="task" class="analysis-task">
       <h2>任务 #{{ task.id }}</h2>

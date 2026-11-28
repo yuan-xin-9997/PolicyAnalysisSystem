@@ -197,3 +197,37 @@ def test_analysis_api_rejects_over_configured_limit(
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "ANALYSIS_TOO_MANY_POLICIES"
+
+
+def test_sentiment_api_returns_category_points_and_transparent_terms(
+    admin_client: TestClient,
+    policy_id: int,
+) -> None:
+    response = admin_client.get("/api/v1/analysis/sentiment")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["categories"]
+    assert body["category"]["policy_count"] == 1
+    assert body["total"] == 1
+    point = body["items"][0]
+    assert point["policy_id"] == policy_id
+    assert point["label"] == "发展"
+    assert point["score"] > 0
+    assert point["development_count"] > point["security_count"]
+    assert point["development_terms"]
+    assert point["security_terms"] == []
+
+    filtered = admin_client.get(
+        "/api/v1/analysis/sentiment",
+        params={"category_id": body["category"]["id"]},
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["items"][0]["policy_id"] == policy_id
+
+    missing = admin_client.get(
+        "/api/v1/analysis/sentiment",
+        params={"category_id": 999999},
+    )
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "POLICY_CATEGORY_NOT_FOUND"

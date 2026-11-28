@@ -22,6 +22,7 @@ from policy_analysis.analysis.models import (
 )
 from policy_analysis.analysis.state import transition
 from policy_analysis.policies.models import Policy
+from policy_analysis.sources.models import PolicyCategory
 
 
 class AnalysisRepositoryError(RuntimeError):
@@ -133,6 +134,50 @@ class AnalysisRepository:
                 .values(status=AnalysisTaskStatus.FAILED.value, finished_at=now, error_summary="服务异常中断")
             )
             return ids
+
+    def sentiment_categories(self) -> list[dict[str, object]]:
+        """Return active categories that currently have visible policies."""
+
+        with self._sessions() as session:
+            rows = session.execute(
+                select(
+                    PolicyCategory.id,
+                    PolicyCategory.code,
+                    PolicyCategory.name,
+                    func.count(Policy.id),
+                )
+                .join(Policy, Policy.category_id == PolicyCategory.id)
+                .where(Policy.merged_into_policy_id.is_(None))
+                .where(PolicyCategory.is_active.is_(True))
+                .group_by(PolicyCategory.id, PolicyCategory.code, PolicyCategory.name)
+                .order_by(PolicyCategory.id)
+            ).all()
+            return [
+                {
+                    "id": row[0],
+                    "code": row[1],
+                    "name": row[2],
+                    "policy_count": row[3],
+                }
+                for row in rows
+            ]
+
+    def sentiment_policies(self, category_id: int) -> list[Policy]:
+        """Return visible policies in a category for read-only sentiment scoring."""
+
+        with self._sessions() as session:
+            policies = list(
+                session.scalars(
+                    select(Policy)
+                    .where(
+                        Policy.category_id == category_id,
+                        Policy.merged_into_policy_id.is_(None),
+                    )
+                    .order_by(Policy.id)
+                )
+            )
+            session.expunge_all()
+            return policies
 
     def load_policies(self, task_id: int) -> list[tuple[int, str]]:
         """Return [(policy_id, content_text)] for the task, in insertion order."""

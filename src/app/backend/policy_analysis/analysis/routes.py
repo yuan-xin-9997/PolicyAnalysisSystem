@@ -17,6 +17,7 @@ from policy_analysis.analysis.schemas import (
     CreateAnalysisTaskResponse,
     CreateComparisonTaskRequest,
     PolicyComparisonReport,
+    PolicySentimentResult,
     WordFrequencyResult,
     WordRelationResult,
 )
@@ -41,6 +42,15 @@ def get_analysis_service(request: Request) -> AnalysisService:
 
 def _validation_error() -> APIError:
     return APIError(status_code=422, code="VALIDATION_ERROR", message="请求参数无效。")
+
+
+@router.get("/sentiment", response_model=PolicySentimentResult)
+def get_policy_sentiment(
+    category_id: Annotated[int | None, Query(ge=1)] = None,
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> PolicySentimentResult:
+    return service.policy_sentiment(category_id)
 
 
 @router.post("/tasks", response_model=CreateAnalysisTaskResponse)

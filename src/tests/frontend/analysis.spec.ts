@@ -33,6 +33,41 @@ const relations = {
   nodes: ['人工智能', '产业'],
 }
 
+const sentiment = {
+  categories: [
+    { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2 },
+    { id: 2, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 1 },
+  ],
+  category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2 },
+  items: [
+    {
+      policy_id: 26,
+      title: '研究部署防汛抗旱工作',
+      occurred_on: '2026-06-30',
+      published_at: '2026-06-30T06:00:00Z',
+      score: -100,
+      label: '安全',
+      development_count: 0,
+      security_count: 8,
+      development_terms: [],
+      security_terms: [{ term: '安全', count: 4 }, { term: '防汛', count: 2 }],
+    },
+    {
+      policy_id: 9,
+      title: '分析研究当前经济形势和经济工作',
+      occurred_on: '2024-09-26',
+      published_at: '2024-09-26T06:00:00Z',
+      score: 75,
+      label: '发展',
+      development_count: 20,
+      security_count: 3,
+      development_terms: [{ term: '经济', count: 14 }, { term: '发展', count: 7 }],
+      security_terms: [{ term: '风险', count: 1 }],
+    },
+  ],
+  total: 2,
+}
+
 const logs = {
   items: [{ id: 1, level: 'info', message: '词频分析完成。', context: {}, created_at: '2026-07-31T04:01:00Z' }],
   total: 1,
@@ -56,6 +91,7 @@ const comparisonReport = {
 function mockFetch(task: object = succeededTask, list: object[] = [succeededTask]) {
   return vi.fn().mockImplementation((input: string | URL | Request) => {
     const url = String(input)
+    if (url.includes('/analysis/sentiment')) return Promise.resolve(jsonResponse(sentiment))
     if (url.includes('/comparison-report')) return Promise.resolve(jsonResponse(comparisonReport))
     if (url.includes('/words')) return Promise.resolve(jsonResponse(words))
     if (url.includes('/relations')) return Promise.resolve(jsonResponse(relations))
@@ -111,6 +147,23 @@ describe('政策分析', () => {
     await fireEvent.click(screen.getByRole('button', { name: '按 TF-IDF 排序' }))
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('sort_by=tfidf'))).toBe(true),
+    )
+  })
+
+  it('展示政策用词情绪图并支持切换政策类别', async () => {
+    const fetchMock = mockFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    await renderAnalysis()
+
+    expect(await screen.findByRole('heading', { name: '政策用词情绪' })).toBeInTheDocument()
+    expect(await screen.findByText('发展 1 篇')).toBeInTheDocument()
+    expect(screen.getByText('安全 1 篇')).toBeInTheDocument()
+    expect(screen.getByText('均衡 0 篇')).toBeInTheDocument()
+    expect(screen.getByLabelText('政策类别')).toHaveValue('1')
+
+    await fireEvent.update(screen.getByLabelText('政策类别'), '2')
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('category_id=2'))).toBe(true),
     )
   })
 

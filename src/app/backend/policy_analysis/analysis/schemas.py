@@ -92,6 +92,46 @@ class WordRelationResult(StrictModel):
     nodes: list[str]
 
 
+class SentimentCategory(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+    policy_count: int = Field(ge=0)
+
+
+class SentimentTerm(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    term: str
+    count: int = Field(ge=1)
+
+
+class PolicySentimentPoint(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    policy_id: int = Field(ge=1)
+    title: str
+    occurred_on: str
+    published_at: datetime
+    score: float = Field(ge=-100, le=100)
+    label: str
+    development_count: int = Field(ge=0)
+    security_count: int = Field(ge=0)
+    development_terms: list[SentimentTerm]
+    security_terms: list[SentimentTerm]
+
+
+class PolicySentimentResult(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    categories: list[SentimentCategory]
+    category: SentimentCategory | None
+    items: list[PolicySentimentPoint]
+    total: int = Field(ge=0)
+
+
 class AnalysisTaskLogItem(StrictModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 

@@ -36,6 +36,7 @@ export async function installMockApi(page: Page): Promise<void> {
     if (path === '/api/v1/collection-rules') return fulfillJson(route, [rule()])
     if (path === '/api/v1/sources') return fulfillJson(route, [source()])
     if (path === '/api/v1/policy-categories') return fulfillJson(route, [category()])
+    if (path === '/api/v1/analysis/sentiment') return fulfillJson(route, analysisSentiment())
     if (path === '/api/v1/analysis/tasks' && method === 'POST') return fulfillJson(route, { task_id: 51, status: 'pending' })
     if (path === '/api/v1/analysis/tasks' && method === 'GET') return fulfillJson(route, analysisTaskPage())
     if (path === '/api/v1/analysis/tasks/51') return fulfillJson(route, analysisTask(51))
@@ -223,6 +224,55 @@ function taskLogs(): object {
     total: 1,
     page: 1,
     page_size: 50,
+  }
+}
+
+function analysisSentiment(): object {
+  return {
+    categories: [
+      { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3 },
+      { id: 4, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 2 },
+    ],
+    category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3 },
+    items: [
+      {
+        policy_id: 26,
+        title: '研究部署防汛抗旱工作',
+        occurred_on: '2026-06-30',
+        published_at: '2026-06-30T06:00:00Z',
+        score: -100,
+        label: '安全',
+        development_count: 0,
+        security_count: 8,
+        development_terms: [],
+        security_terms: [{ term: '安全', count: 4 }, { term: '防汛', count: 2 }],
+      },
+      {
+        policy_id: 9,
+        title: '分析研究当前经济形势和经济工作',
+        occurred_on: '2024-09-26',
+        published_at: '2024-09-26T06:00:00Z',
+        score: 75,
+        label: '发展',
+        development_count: 20,
+        security_count: 3,
+        development_terms: [{ term: '经济', count: 14 }, { term: '发展', count: 7 }],
+        security_terms: [{ term: '风险', count: 1 }],
+      },
+      {
+        policy_id: 7,
+        title: '中共中央政治局召开会议',
+        occurred_on: '2026-07-30',
+        published_at: '2026-07-30T06:00:00Z',
+        score: 10,
+        label: '均衡',
+        development_count: 6,
+        security_count: 5,
+        development_terms: [{ term: '发展', count: 3 }],
+        security_terms: [{ term: '安全', count: 2 }],
+      },
+    ],
+    total: 3,
   }
 }
 
