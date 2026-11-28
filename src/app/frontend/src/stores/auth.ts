@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 import { apiRequest } from '../api/client'
-import { NAVIGATION_ITEMS } from '../navigation'
+import { PAGE_NAVIGATION_ITEMS } from '../navigation'
 
 export type PageCode = 'policies' | 'tasks' | 'push' | 'analysis' | 'users' | 'settings'
 export type UserRole = 'admin' | 'user'
@@ -102,7 +102,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function firstAccessiblePath(): string {
     if (!user.value) return '/login'
-    return NAVIGATION_ITEMS.find((item) => canAccess(item.code))?.path || '/no-access'
+    return PAGE_NAVIGATION_ITEMS.find((item) => canAccess(item.code))?.path || '/no-access'
   }
 
   function setCsrfToken(token: string): void {

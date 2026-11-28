@@ -20,10 +20,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .brand strong { display: block; font-size: 16px; letter-spacing: .04em; }
 .brand small { display: block; margin-top: 4px; color: #a9c3b8; font-size: 10px; letter-spacing: .18em; }
 .main-nav { display: flex; flex-direction: column; gap: 6px; }
-.main-nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-radius: 10px; color: #cce0d7; text-decoration: none; transition: background .18s ease, color .18s ease; }
-.main-nav a:hover, .main-nav a.router-link-active { color: #fffaf0; background: #245748; }
+.main-nav a,
+.nav-group-toggle { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; color: #cce0d7; text-align: left; text-decoration: none; background: transparent; cursor: pointer; transition: background .18s ease, color .18s ease; }
+.main-nav a:hover,
+.main-nav a.router-link-active,
+.main-nav .nav-group-toggle:hover,
+.main-nav .nav-group.is-active > .nav-group-toggle { color: #fffaf0; background: #245748; }
 .nav-dot { width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
-.main-nav a.router-link-active .nav-dot { border-color: #e8b65e; background: #e8b65e; }
+.main-nav a.router-link-active .nav-dot,
+.nav-group.is-active > .nav-group-toggle .nav-dot { border-color: #e8b65e; background: #e8b65e; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-chevron { width: 7px; height: 7px; margin-left: auto; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .18s ease; }
+.nav-group-toggle[aria-expanded="true"] .nav-chevron { transform: rotate(-135deg); }
+.nav-submenu { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 21px; padding-left: 10px; border-left: 1px solid #376356; }
+.main-nav .nav-submenu a { min-height: 38px; padding: 0 12px; font-size: 13px; }
+.main-nav .nav-submenu a.router-link-active { background: #2b6151; }
+.nav-submenu .nav-dot { width: 5px; height: 5px; }
 .account-panel { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding: 16px 10px 4px; border-top: 1px solid #376356; }
 .account-copy { min-width: 0; display: grid; gap: 3px; }
 .account-copy strong { overflow: hidden; text-overflow: ellipsis; }
@@ -58,9 +70,6 @@ code { color: #27614f; font-family: ui-monospace, SFMono-Regular, Menlo, monospa
 label, fieldset { display: grid; gap: 7px; color: #34473f; font-size: 13px; font-weight: 700; }
 fieldset { border: 1px solid #dce3dc; border-radius: 12px; padding: 12px; }
 input, select, textarea { width: 100%; min-height: 40px; padding: 8px 11px; border: 1px solid #cbd4cf; border-radius: 9px; color: #17221d; background: #fff; }
-.settings-tabs { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; border-bottom: 1px solid #dce3dc; }
-.settings-tabs a { padding: 12px 0; color: #65736d; text-decoration: none; }
-.settings-tabs a.active { color: #153c32; border-bottom: 3px solid #21604e; font-weight: 700; }
 .ai-card { margin-top: 24px; padding: 20px; border: 1px solid #dce3dc; border-radius: 12px; min-width: 0; }
 .ai-card h2 { margin-top: 0; }
 .ai-access table { min-width: 860px; }
@@ -154,7 +163,7 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 
 @media (max-width: 520px) {
   .brand { padding: 0; }
-  .main-nav a { padding: 0 10px; }
+  .main-nav a, .nav-group-toggle { padding: 0 10px; }
   .page-heading { flex-direction: column; }
   .page-panel { padding: 22px 16px; border-radius: 16px; }
   th, td { padding: 12px; }

@@ -24,12 +24,33 @@ describe('权限导航', () => {
 
     const navigation = screen.getByRole('navigation', { name: '主导航' })
     expect(navigation).toHaveTextContent('政策数据库')
+    expect(within(navigation).getByRole('button', { name: '系统管理' })).toBeInTheDocument()
+    expect(within(navigation).getByRole('link', { name: 'AI 接入' })).toBeInTheDocument()
     expect(within(navigation).queryByText('权限管理')).not.toBeInTheDocument()
+    expect(within(navigation).queryByText('系统配置')).not.toBeInTheDocument()
     expect(screen.getByText('reader')).toBeInTheDocument()
     expect(screen.getByText('v0.12')).toBeInTheDocument()
   })
 
-  it('管理员看到 PageCode 闭集中的全部菜单', async () => {
+  it('普通用户只看到有权限的系统二级菜单', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.user = { id: 2, username: 'reader', role: 'user', pages: ['settings'] }
+    const router = createPolicyRouter(pinia, createMemoryHistory())
+    await router.push('/settings')
+    await router.isReady()
+
+    render(App, { global: { plugins: [pinia, router] } })
+
+    const navigation = screen.getByRole('navigation', { name: '主导航' })
+    expect(within(navigation).getByRole('button', { name: '系统管理' })).toBeInTheDocument()
+    expect(within(navigation).getByRole('link', { name: '系统配置' })).toBeInTheDocument()
+    expect(within(navigation).getByRole('link', { name: 'AI 接入' })).toBeInTheDocument()
+    expect(within(navigation).queryByText('权限管理')).not.toBeInTheDocument()
+  })
+
+  it('管理员在系统管理菜单下看到全部二级菜单', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const auth = useAuthStore()
@@ -41,16 +62,48 @@ describe('权限导航', () => {
     render(App, { global: { plugins: [pinia, router] } })
 
     const navigation = screen.getByRole('navigation', { name: '主导航' })
-    for (const item of [
-      '政策数据库',
-      '任务中心',
-      '推送管理',
-      '政策分析',
-      '权限管理',
-      '系统配置',
-    ]) {
-      expect(within(navigation).getByText(item)).toBeInTheDocument()
+    for (const item of ['政策数据库', '任务中心', '推送管理', '政策分析']) {
+      expect(within(navigation).getByRole('link', { name: item })).toBeInTheDocument()
     }
+    const system = within(navigation).getByRole('button', { name: '系统管理' })
+    expect(system).toHaveAttribute('aria-expanded', 'true')
+    for (const item of ['权限管理', '系统配置', 'AI 接入']) {
+      expect(within(navigation).getByRole('link', { name: item })).toBeInTheDocument()
+    }
+  })
+
+  it('系统管理二级菜单可折叠，并在进入子路由时自动展开', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.user = { id: 1, username: 'admin', role: 'admin', pages: [] }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ items: [], total: 0, page: 1, page_size: 20 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    const router = createPolicyRouter(pinia, createMemoryHistory())
+    await router.push('/policies')
+    await router.isReady()
+
+    render(App, { global: { plugins: [pinia, router] } })
+
+    const navigation = screen.getByRole('navigation', { name: '主导航' })
+    const system = within(navigation).getByRole('button', { name: '系统管理' })
+    expect(system).toHaveAttribute('aria-expanded', 'true')
+
+    await fireEvent.click(system)
+    expect(system).toHaveAttribute('aria-expanded', 'false')
+    expect(within(navigation).queryByRole('link', { name: '权限管理' })).not.toBeInTheDocument()
+
+    await router.push('/users')
+    await waitFor(() => expect(system).toHaveAttribute('aria-expanded', 'true'))
+    expect(within(navigation).getByRole('link', { name: '权限管理' })).toBeInTheDocument()
+    expect(router.currentRoute.value.path).toBe('/users')
   })
 
   it('移动导航可通过按钮、Escape、遮罩和导航跳转关闭', async () => {

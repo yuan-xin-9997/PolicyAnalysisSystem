@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 
 import { ApiError, apiRequest } from '../api/client'
 import type { PageCode, UserRole } from '../stores/auth'
-import { NAVIGATION_ITEMS } from '../navigation'
+import { PAGE_NAVIGATION_ITEMS } from '../navigation'
 
 interface ManagedUser {
   id: number
@@ -30,7 +30,7 @@ const successMessage = ref('')
 const createForm = reactive({ username: '', password: '', role: 'user' as UserRole, pages: [] as PageCode[] })
 const passwordForms = reactive<Record<string, { password: string; confirmation: string }>>({})
 
-const pageOptions = computed(() => NAVIGATION_ITEMS)
+const pageOptions = computed(() => PAGE_NAVIGATION_ITEMS)
 
 onMounted(loadUsers)
 

@@ -4,7 +4,6 @@ import { onBeforeRouteLeave } from 'vue-router'
 
 import { ApiError, apiRequest } from '../api/client'
 import { clientExample, type AccessInfo, type Credential, type CredentialPage, type IssuedCredential } from '../api/ai-access'
-import SettingsTabs from '../components/SettingsTabs.vue'
 import { useAuthStore } from '../stores/auth'
 import { formatBeijingTime } from '../utils/time'
 
@@ -180,7 +179,6 @@ function scopeLabel(code: string): string { return info.value?.scopes.find(scope
 
 <template>
   <section class="page-panel ai-access" aria-labelledby="ai-access-title">
-    <SettingsTabs />
     <header class="page-heading">
       <div><span class="eyebrow">AI &amp; AUTOMATION</span><h1 id="ai-access-title">AI 接入</h1>
         <p>管理自己的 API 与 MCP 凭据。实际权限始终受你当前的角色和页面权限约束。</p></div>

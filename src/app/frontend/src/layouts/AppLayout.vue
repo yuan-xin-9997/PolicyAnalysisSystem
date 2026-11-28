@@ -2,15 +2,59 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { NAVIGATION_ITEMS } from '../navigation'
+import {
+  isNavigationGroup,
+  SIDEBAR_NAVIGATION,
+  type NavigationEntry,
+  type NavigationGroup,
+} from '../navigation'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
 const route = useRoute()
-const visibleItems = computed(() => NAVIGATION_ITEMS.filter((item) => auth.canAccess(item.code)))
+const visibleNavigation = computed<NavigationEntry[]>(() =>
+  SIDEBAR_NAVIGATION.flatMap<NavigationEntry>((entry) => {
+    if (!isNavigationGroup(entry)) {
+      return auth.canAccess(entry.code) ? [entry] : []
+    }
+    const children = entry.children.filter((child) => !child.code || auth.canAccess(child.code))
+    return children.length > 0 ? [{ ...entry, children }] : []
+  }),
+)
+const openGroups = ref<Record<string, boolean>>(
+  Object.fromEntries(
+    SIDEBAR_NAVIGATION.filter(isNavigationGroup).map((group) => [group.key, true]),
+  ),
+)
 const signingOut = ref(false)
 const mobileNavigationOpen = ref(false)
+
+function groupIsActive(group: NavigationGroup): boolean {
+  return group.children.some(
+    (child) => route.path === child.path || route.path.startsWith(`${child.path}/`),
+  )
+}
+
+function isGroupOpen(group: NavigationGroup): boolean {
+  return Boolean(openGroups.value[group.key])
+}
+
+function toggleGroup(group: NavigationGroup): void {
+  openGroups.value[group.key] = !isGroupOpen(group)
+}
+
+watch(
+  () => route.path,
+  () => {
+    for (const entry of SIDEBAR_NAVIGATION) {
+      if (isNavigationGroup(entry) && groupIsActive(entry)) {
+        openGroups.value[entry.key] = true
+      }
+    }
+  },
+  { immediate: true },
+)
 
 function closeMobileNavigation(): void {
   mobileNavigationOpen.value = false
@@ -94,18 +138,40 @@ async function signOut(): Promise<void> {
       </div>
 
       <nav class="main-nav" aria-label="主导航">
-        <RouterLink
-          v-for="item in visibleItems"
-          :key="item.code"
-          :to="item.path"
-          @click="closeMobileNavigation"
-        >
-          <span class="nav-dot" aria-hidden="true"></span>
-          <span>{{ item.label }}</span>
-        </RouterLink>
-        <RouterLink to="/settings/ai-access" @click="closeMobileNavigation">
-          <span class="nav-dot" aria-hidden="true"></span><span>AI 接入</span>
-        </RouterLink>
+        <template v-for="entry in visibleNavigation" :key="isNavigationGroup(entry) ? entry.key : entry.code">
+          <RouterLink
+            v-if="!isNavigationGroup(entry)"
+            :to="entry.path"
+            @click="closeMobileNavigation"
+          >
+            <span class="nav-dot" aria-hidden="true"></span>
+            <span>{{ entry.label }}</span>
+          </RouterLink>
+          <div v-else class="nav-group" :class="{ 'is-active': groupIsActive(entry) }">
+            <button
+              class="nav-group-toggle"
+              type="button"
+              :aria-expanded="isGroupOpen(entry) ? 'true' : 'false'"
+              :aria-controls="`nav-group-${entry.key}`"
+              @click="toggleGroup(entry)"
+            >
+              <span class="nav-dot" aria-hidden="true"></span>
+              <span>{{ entry.label }}</span>
+              <span class="nav-chevron" aria-hidden="true"></span>
+            </button>
+            <div v-show="isGroupOpen(entry)" :id="`nav-group-${entry.key}`" class="nav-submenu">
+              <RouterLink
+                v-for="child in entry.children"
+                :key="child.path"
+                :to="child.path"
+                @click="closeMobileNavigation"
+              >
+                <span class="nav-dot" aria-hidden="true"></span>
+                <span>{{ child.label }}</span>
+              </RouterLink>
+            </div>
+          </div>
+        </template>
       </nav>
 
       <div class="account-panel">
