@@ -89,6 +89,12 @@ SECURITY_KEYWORDS: tuple[str, ...] = (
 SENTIMENT_DEVELOPMENT = "发展"
 SENTIMENT_SECURITY = "安全"
 SENTIMENT_BALANCED = "均衡"
+MODEL_NAME = "development-security-word"
+MODEL_VERSION = 1
+MODEL_DESCRIPTION = (
+    "按政策标题与正文统计发展类和安全类词频，得分=(发展词-安全词)/(发展词+安全词)×100；"
+    "正值偏向发展，负值偏向安全，±15 以内为均衡。"
+)
 
 # A 15-point dead band prevents one incidental keyword from labelling a long
 # document as a development or security policy.
@@ -150,6 +156,9 @@ __all__ = [
     "SENTIMENT_BALANCED",
     "SENTIMENT_DEVELOPMENT",
     "SENTIMENT_SECURITY",
+    "MODEL_NAME",
+    "MODEL_VERSION",
+    "MODEL_DESCRIPTION",
     "SentimentScore",
     "SentimentTerm",
     "analyze_sentiment",

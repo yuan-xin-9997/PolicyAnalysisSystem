@@ -217,3 +217,21 @@ def test_restart_keeps_idempotency(auth_app, client_context, password_file):
         second = client.post("/api/v1/analysis/tasks", headers=headers, json={"policy_ids": [999999]})
         assert second.json() == first.json()
         assert second.headers["Idempotency-Replayed"] == "true"
+
+
+def test_sentiment_feed_requires_analysis_read_scope(admin_client):
+    analysis = issue(admin_client, ["analysis:read"])
+    policy_only = issue(admin_client, ["policies:read"])
+
+    allowed = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        headers={"Authorization": "Bearer " + analysis["secret"]},
+    )
+    denied = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        headers={"Authorization": "Bearer " + policy_only["secret"]},
+    )
+
+    assert allowed.status_code == 200
+    assert allowed.json()["items"] == []
+    assert denied.status_code == 403

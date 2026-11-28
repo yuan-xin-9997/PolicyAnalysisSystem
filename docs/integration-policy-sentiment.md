@@ -1,0 +1,174 @@
+# 政策用词情绪数据接口
+
+供外部投资决策支持系统拉取政策元数据、发生时间和「安全 ↔ 发展」用词情绪。接口为只读 JSON API，不返回政策全文。
+
+## 1. 认证
+
+在政策分析系统的「系统管理 → AI 接入」中创建一个凭据，勾选：
+
+- **查看分析结果**（OAuth scope：`analysis:read`）
+
+创建后会显示一次 `client_id` 和 `client_secret`，请配置到外部系统。凭据所属用户必须拥有「政策分析」页面权限；管理员默认拥有全部权限。
+
+### 获取访问令牌
+
+```bash
+curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d 'grant_type=client_credentials' \
+  -d 'resource=https://policy.yuan-xin.top/mcp/' \
+  https://policy.yuan-xin.top/oauth/token
+```
+
+响应示例：
+
+```json
+{
+  "access_token": "…",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "scope": "analysis:read"
+}
+```
+
+注意：
+
+- `resource` 必须使用 `https://policy.yuan-xin.top/mcp/`；即使调用的是 `/api/...` 接口，该资源标识仍用于本系统的 OAuth 校验。
+- 访问令牌最长有效期 15 分钟；外部系统应缓存令牌并在过期后重新获取。
+- 不要在浏览器前端或日志中暴露 `client_secret`。
+
+## 2. 接口
+
+```http
+GET /api/v1/analysis/policy-sentiment
+Authorization: Bearer <access_token>
+```
+
+完整示例：
+
+```bash
+curl -sS \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  'https://policy.yuan-xin.top/api/v1/analysis/policy-sentiment?page=1&page_size=100&order=desc'
+```
+
+### 查询参数
+
+| 参数 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `category_id` | integer ≥ 1 | 全部 | 政策类别 ID；从响应 `categories` 获取 |
+| `occurred_from` | date `YYYY-MM-DD` | 不限 | 发生时间起（含） |
+| `occurred_to` | date `YYYY-MM-DD` | 不限 | 发生时间止（含） |
+| `updated_since` | ISO 8601 datetime | 不限 | 只返回在该时间之后更新过的政策，用于增量同步 |
+| `page` | integer ≥ 1 | 1 | 页码 |
+| `page_size` | integer 1–500 | 100 | 每页条数 |
+| `order` | `asc` / `desc` | `desc` | 按发生时间排序；同一天按政策 ID 稳定排序 |
+
+发生时间优先取政策的发生日期；缺失时回退为北京时间发布日。
+
+### 响应
+
+```json
+{
+  "generated_at": "2026-11-28T15:00:00Z",
+  "model": {
+    "name": "development-security-word",
+    "version": 1,
+    "score_min": -100,
+    "score_max": 100,
+    "threshold": 15.0,
+    "description": "按政策标题与正文统计发展类和安全类词频……"
+  },
+  "categories": [
+    {
+      "id": 1,
+      "code": "politburo_meeting",
+      "name": "中央政治局会议",
+      "policy_count": 54
+    }
+  ],
+  "total": 54,
+  "page": 1,
+  "page_size": 100,
+  "has_more": false,
+  "items": [
+    {
+      "policy_id": 26,
+      "title": "中共中央政治局召开会议 研究部署防汛抗旱工作 中共中央总书记习近平主持会议",
+      "publisher": "新华社",
+      "canonical_url": "https://www.news.cn/…",
+      "occurred_on": "2026-06-30",
+      "published_at": "2026-06-30T06:00:00Z",
+      "updated_at": "2026-07-01T01:00:00Z",
+      "source": {
+        "id": 1,
+        "code": "xinhua",
+        "name": "新华网"
+      },
+      "category": {
+        "id": 1,
+        "code": "politburo_meeting",
+        "name": "中央政治局会议"
+      },
+      "sentiment": {
+        "score": -100.0,
+        "label": "安全",
+        "development_count": 0,
+        "security_count": 35,
+        "development_terms": [],
+        "security_terms": [
+          { "term": "防汛", "count": 7 },
+          { "term": "抗旱", "count": 6 }
+        ]
+      }
+    }
+  ]
+}
+```
+
+### 情绪字段
+
+- `score`：`-100` 至 `100`；
+- `label`：`发展`（≥ 15）、`安全`（≤ -15）、`均衡`；
+- `development_count` / `security_count`：发展词、安全词总出现次数；
+- `development_terms` / `security_terms`：贡献最大的词及次数（最多 5 个）。
+
+计分公式：
+
+```text
+(发展词次数 - 安全词次数) / (发展词次数 + 安全词次数) × 100
+```
+
+该分数是透明的词频统计，不是大模型判断，也不代表政策价值判断。
+
+## 3. 外部系统接入建议
+
+1. 启动时用 `client_credentials` 获取令牌，缓存到过期前；
+2. 首次全量同步：`page=1&page_size=500`，按 `has_more` 翻页，直到 `has_more=false`；
+3. 后续增量同步：记录上次同步成功的 `generated_at`，下次使用 `updated_since=<上次时间>`；
+4. 使用 `category_id` 可按类别订阅，`categories` 提供类别 ID 与数量；
+5. `occurred_on` 是业务发生日期；`published_at`、`updated_at` 是 UTC 时间，展示时转换为北京时间（UTC+8）。
+
+## 4. 错误
+
+统一错误格式：
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_SCOPE",
+    "message": "凭据无效、已过期或权限不足。",
+    "request_id": "…",
+    "details": {}
+  }
+}
+```
+
+常见状态码：
+
+- `401`：令牌/凭据无效或过期；
+- `403`：缺少 `analysis:read` scope 或用户没有政策分析页面权限；
+- `400`：日期区间无效（`INVALID_DATE_RANGE`）；
+- `429`：请求频率超限；
+- `5xx`：服务端异常，建议指数退避重试。
+
+接口的 OpenAPI 文档可在系统 `/docs` 查看。

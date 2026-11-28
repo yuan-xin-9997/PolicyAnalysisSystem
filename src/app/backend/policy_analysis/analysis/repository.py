@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,7 +22,7 @@ from policy_analysis.analysis.models import (
 )
 from policy_analysis.analysis.state import transition
 from policy_analysis.policies.models import Policy
-from policy_analysis.sources.models import PolicyCategory
+from policy_analysis.sources.models import PolicyCategory, Source
 
 
 class AnalysisRepositoryError(RuntimeError):
@@ -161,6 +161,50 @@ class AnalysisRepository:
                 }
                 for row in rows
             ]
+
+    def sentiment_feed(
+        self,
+        *,
+        category_id: int | None,
+        occurred_from: date | None,
+        occurred_to: date | None,
+        updated_since: datetime | None,
+        page: int,
+        page_size: int,
+        order: str,
+    ) -> tuple[list[tuple[Policy, Source, PolicyCategory]], int]:
+        occurred_on = func.coalesce(
+            Policy.occurred_on,
+            func.date(Policy.published_at, "+8 hours"),
+        )
+        conditions = [Policy.merged_into_policy_id.is_(None)]
+        if category_id is not None:
+            conditions.append(Policy.category_id == category_id)
+        if occurred_from is not None:
+            conditions.append(occurred_on >= occurred_from)
+        if occurred_to is not None:
+            conditions.append(occurred_on <= occurred_to)
+        if updated_since is not None:
+            conditions.append(Policy.updated_at >= updated_since)
+        ordering = (
+            (occurred_on.desc(), Policy.id.desc())
+            if order == "desc"
+            else (occurred_on.asc(), Policy.id.asc())
+        )
+        with self._sessions() as session:
+            total = session.scalar(select(func.count()).select_from(Policy).where(*conditions)) or 0
+            rows = session.execute(
+                select(Policy, Source, PolicyCategory)
+                .join(Source, Policy.source_id == Source.id)
+                .join(PolicyCategory, Policy.category_id == PolicyCategory.id)
+                .where(*conditions)
+                .order_by(*ordering)
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            ).all()
+            result = [(policy, source, category) for policy, source, category in rows]
+            session.expunge_all()
+            return result, total
 
     def sentiment_policies(self, category_id: int) -> list[Policy]:
         """Return visible policies in a category for read-only sentiment scoring."""

@@ -169,6 +169,7 @@ npm --prefix src/app/frontend run test:e2e
 - `POST /api/v1/analysis/comparison-tasks`：选择至少两篇不同政策创建差异比对任务；
 - `GET /api/v1/analysis/tasks/{task_id}/comparison-report`：查询已完成任务的结构化文本特征比较报告；
 - `GET /api/v1/analysis/sentiment?category_id=...`：按类别返回政策用词情绪点、词频依据和可选类别列表；
+- `GET /api/v1/analysis/policy-sentiment`：面向外部系统的只读情绪数据接口，支持分页、类别/发生时间/更新时间过滤；认证与字段说明见 [政策用词情绪数据接口](integration-policy-sentiment.md)；
 - `GET /api/v1/analysis/tasks`：历史任务分页列表；
 - `GET /api/v1/analysis/tasks/{task_id}`：任务状态详情；
 - `GET /api/v1/analysis/tasks/{task_id}/words?top=50&sort_by=frequency|tfidf`：聚合词频结果；

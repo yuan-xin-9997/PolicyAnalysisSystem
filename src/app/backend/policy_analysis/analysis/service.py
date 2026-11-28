@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -18,16 +18,22 @@ from policy_analysis.analysis.schemas import (
     AnalysisTaskSummary,
     CreateAnalysisTaskResponse,
     PolicyComparisonReport,
+    PolicySentimentDetail,
+    PolicySentimentFeed,
+    PolicySentimentFeedItem,
     PolicySentimentPoint,
     PolicySentimentResult,
     SentimentCategory,
+    SentimentCategoryRef,
+    SentimentModelInfo,
+    SentimentSourceRef,
     SentimentTerm,
     WordFrequencyItem,
     WordFrequencyResult,
     WordRelationItem,
     WordRelationResult,
 )
-from policy_analysis.analysis.sentiment import analyze_sentiment
+from policy_analysis.analysis.sentiment import MODEL_DESCRIPTION, MODEL_NAME, MODEL_VERSION, analyze_sentiment
 from policy_analysis.core.errors import APIError
 
 
@@ -57,6 +63,94 @@ class AnalysisService:
                 raise APIError(status_code=404, code="POLICY_NOT_FOUND", message="部分政策不存在。") from None
             raise APIError(status_code=400, code=error.code, message=str(error)) from None
         return CreateAnalysisTaskResponse(task_id=task.id, status=task.status)
+
+    def policy_sentiment_feed(
+        self,
+        *,
+        category_id: int | None,
+        occurred_from: date | None,
+        occurred_to: date | None,
+        updated_since: datetime | None,
+        page: int,
+        page_size: int,
+        order: str,
+    ) -> PolicySentimentFeed:
+        if occurred_from is not None and occurred_to is not None and occurred_from > occurred_to:
+            raise APIError(
+                status_code=400,
+                code="INVALID_DATE_RANGE",
+                message="occurred_from 不能晚于 occurred_to。",
+            )
+        normalized_updated_since = updated_since
+        if normalized_updated_since is not None and normalized_updated_since.tzinfo is None:
+            normalized_updated_since = normalized_updated_since.replace(tzinfo=UTC)
+        rows, total = self.repository.sentiment_feed(
+            category_id=category_id,
+            occurred_from=occurred_from,
+            occurred_to=occurred_to,
+            updated_since=normalized_updated_since,
+            page=page,
+            page_size=page_size,
+            order=order,
+        )
+        items = []
+        for policy, source, category in rows:
+            result = analyze_sentiment(policy.title, policy.content_text)
+            occurred_on = (
+                policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
+            )
+            items.append(
+                PolicySentimentFeedItem(
+                    policy_id=policy.id,
+                    title=policy.title,
+                    publisher=policy.publisher,
+                    canonical_url=policy.canonical_url,
+                    occurred_on=occurred_on,
+                    published_at=policy.published_at,
+                    updated_at=policy.updated_at,
+                    source=SentimentSourceRef(id=source.id, code=source.code, name=source.name),
+                    category=SentimentCategoryRef(id=category.id, code=category.code, name=category.name),
+                    sentiment=PolicySentimentDetail(
+                        score=result.score,
+                        label=result.label,
+                        development_count=result.development_count,
+                        security_count=result.security_count,
+                        development_terms=[
+                            SentimentTerm(term=term.term, count=term.count)
+                            for term in result.development_terms
+                        ],
+                        security_terms=[
+                            SentimentTerm(term=term.term, count=term.count) for term in result.security_terms
+                        ],
+                    ),
+                )
+            )
+        categories = [
+            SentimentCategory(
+                id=int(row["id"]),
+                code=str(row["code"]),
+                name=str(row["name"]),
+                policy_count=int(row["policy_count"]),
+            )
+            for row in self.repository.sentiment_categories()
+        ]
+        return PolicySentimentFeed(
+            generated_at=self._now(),
+            model=SentimentModelInfo(
+                name=MODEL_NAME,
+                version=MODEL_VERSION,
+                score_min=-100,
+                score_max=100,
+                threshold=15.0,
+                description=MODEL_DESCRIPTION,
+            ),
+            categories=categories,
+            total=total,
+            page=page,
+            page_size=page_size,
+            has_more=page * page_size < total,
+            items=items,
+        )
 
     def policy_sentiment(self, category_id: int | None) -> PolicySentimentResult:
         categories = [

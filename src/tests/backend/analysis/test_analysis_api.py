@@ -231,3 +231,51 @@ def test_sentiment_api_returns_category_points_and_transparent_terms(
     )
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "POLICY_CATEGORY_NOT_FOUND"
+
+
+def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
+    admin_client: TestClient,
+    policy_id: int,
+) -> None:
+    response = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        params={"page": 1, "page_size": 1, "order": "desc"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["model"]["name"] == "development-security-word"
+    assert body["model"]["version"] == 1
+    assert body["model"]["threshold"] == 15.0
+    assert body["total"] == 1
+    assert body["page"] == 1
+    assert body["page_size"] == 1
+    assert body["has_more"] is False
+    assert body["categories"][0]["policy_count"] == 1
+
+    item = body["items"][0]
+    assert item["policy_id"] == policy_id
+    assert item["title"] == "人工智能产业规划"
+    assert item["occurred_on"] == "2026-08-01"
+    assert item["published_at"].startswith("2026-08-01T00:00:00")
+    assert item["source"]["code"] == "xinhua"
+    assert item["category"]["code"] == "ai"
+    assert item["sentiment"]["label"] == "发展"
+    assert item["sentiment"]["score"] > 0
+    assert item["sentiment"]["development_terms"]
+    assert item["sentiment"]["security_terms"] == []
+
+    category_id = body["categories"][0]["id"]
+    filtered = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        params={"category_id": category_id, "occurred_from": "2026-08-01", "occurred_to": "2026-08-01"},
+    )
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 1
+
+    invalid = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        params={"occurred_from": "2026-08-02", "occurred_to": "2026-08-01"},
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "INVALID_DATE_RANGE"

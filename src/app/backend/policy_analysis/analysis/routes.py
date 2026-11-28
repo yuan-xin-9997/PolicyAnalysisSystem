@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -17,6 +18,7 @@ from policy_analysis.analysis.schemas import (
     CreateAnalysisTaskResponse,
     CreateComparisonTaskRequest,
     PolicyComparisonReport,
+    PolicySentimentFeed,
     PolicySentimentResult,
     WordFrequencyResult,
     WordRelationResult,
@@ -42,6 +44,29 @@ def get_analysis_service(request: Request) -> AnalysisService:
 
 def _validation_error() -> APIError:
     return APIError(status_code=422, code="VALIDATION_ERROR", message="请求参数无效。")
+
+
+@router.get("/policy-sentiment", response_model=PolicySentimentFeed)
+def get_policy_sentiment_feed(
+    category_id: Annotated[int | None, Query(ge=1)] = None,
+    occurred_from: Annotated[date | None, Query()] = None,
+    occurred_to: Annotated[date | None, Query()] = None,
+    updated_since: Annotated[datetime | None, Query()] = None,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=500)] = 100,
+    order: Annotated[Literal["asc", "desc"], Query()] = "desc",
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> PolicySentimentFeed:
+    return service.policy_sentiment_feed(
+        category_id=category_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+        updated_since=updated_since,
+        page=page,
+        page_size=page_size,
+        order=order,
+    )
 
 
 @router.get("/sentiment", response_model=PolicySentimentResult)

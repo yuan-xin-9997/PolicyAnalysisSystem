@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -121,6 +121,72 @@ class PolicySentimentPoint(StrictModel):
     security_count: int = Field(ge=0)
     development_terms: list[SentimentTerm]
     security_terms: list[SentimentTerm]
+
+
+class SentimentSourceRef(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+
+
+class SentimentCategoryRef(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+
+
+class PolicySentimentDetail(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    score: float = Field(ge=-100, le=100)
+    label: str
+    development_count: int = Field(ge=0)
+    security_count: int = Field(ge=0)
+    development_terms: list[SentimentTerm]
+    security_terms: list[SentimentTerm]
+
+
+class SentimentModelInfo(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    name: str
+    version: int = Field(ge=1)
+    score_min: int
+    score_max: int
+    threshold: float = Field(ge=0)
+    description: str
+
+
+class PolicySentimentFeedItem(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    policy_id: int = Field(ge=1)
+    title: str
+    publisher: str
+    canonical_url: str
+    occurred_on: date
+    published_at: datetime
+    updated_at: datetime
+    source: SentimentSourceRef
+    category: SentimentCategoryRef
+    sentiment: PolicySentimentDetail
+
+
+class PolicySentimentFeed(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    generated_at: datetime
+    model: SentimentModelInfo
+    categories: list[SentimentCategory]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1)
+    has_more: bool
+    items: list[PolicySentimentFeedItem]
 
 
 class PolicySentimentResult(StrictModel):
