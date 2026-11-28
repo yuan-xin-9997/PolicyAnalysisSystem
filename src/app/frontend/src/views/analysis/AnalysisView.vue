@@ -219,7 +219,7 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
           <span class="eyebrow">WORD SENTIMENT</span>
           <h2 id="sentiment-title">政策用词情绪</h2>
           <p>
-            按政策正文中的发展类与安全类词频，把每篇政策放在“安全 ←→ 发展”的轴上；
+            按政策标题与正文中的发展类与安全类词频，把每篇政策放在“安全 ←→ 发展”的轴上；
             选择类别查看该类别的政策分布。
           </p>
         </div>
