@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/vue'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -73,15 +73,17 @@ describe('政策图谱', () => {
     expect(await screen.findByRole('heading', { name: '政策图谱' })).toBeInTheDocument()
     expect(await screen.findByText('3 / 3 篇')).toBeInTheDocument()
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
-    expect(screen.getByText('2026-07-30 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByText('2026-07-30 → 2026-08-15')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /中央政治局会议/ })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /国务院常务会议/ })).toBeChecked()
 
-    await fireEvent.click(screen.getByRole('checkbox', { name: /国务院常务会议/ }))
+    const council = screen.getByRole('checkbox', { name: /国务院常务会议/ })
+    await fireEvent.click(council)
 
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(2)
     expect(screen.getByText('2 / 3 篇')).toBeInTheDocument()
     expect(screen.queryByText('国务院常务会议', { selector: '.timeline-lane-name' })).toBeNull()
+    expect(within(council.closest('label') as HTMLElement).getByText('1 篇')).toBeInTheDocument()
   })
 
   it('清空类别后提示选择，并可通过全选恢复', async () => {
@@ -193,28 +195,30 @@ describe('政策图谱', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: '最近3年' }))
     expect(await screen.findByText('3 / 4 篇')).toBeInTheDocument()
-    expect(screen.getByText('2023-08-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByText('2023-08-15 → 2026-08-15')).toBeInTheDocument()
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
 
     await fireEvent.click(screen.getByRole('button', { name: '最近1年' }))
     expect(await screen.findByText('2 / 4 篇')).toBeInTheDocument()
-    expect(screen.getByText('2025-08-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByText('2025-08-15 → 2026-08-15')).toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('button', { name: '最近3个月' }))
     expect(await screen.findByText('2 / 4 篇')).toBeInTheDocument()
-    expect(screen.getByText('2026-05-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByText('2026-05-15 → 2026-08-15')).toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole('button', { name: '最近1个月' }))
     expect(await screen.findByText('1 / 4 篇')).toBeInTheDocument()
-    expect(screen.getByText('2026-07-15 至 2026-08-15')).toBeInTheDocument()
+    expect(screen.getByText('2026-07-15 → 2026-08-15')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '最近1个月' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
 
-    await fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    await fireEvent.click(screen.getByRole('button', { name: '清除选择' }))
     expect(await screen.findByText('4 / 4 篇')).toBeInTheDocument()
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(4)
+    expect(screen.getByRole('button', { name: '清除选择' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('展示空库、超限提示和失败重试', async () => {
