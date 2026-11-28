@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import AnalysisView from '../../app/frontend/src/views/analysis/AnalysisView.vue'
+import { useAuthStore } from '../../app/frontend/src/stores/auth'
 
 function jsonResponse(body: object, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -68,6 +70,35 @@ const sentiment = {
   total: 2,
 }
 
+const sentimentKeywords = {
+  defaults: {
+    development_keywords: ['发展', '经济', '市场'],
+    security_keywords: ['安全', '风险', '防汛'],
+  },
+  categories: [
+    {
+      id: 1,
+      code: 'politburo_meeting',
+      name: '中央政治局会议',
+      policy_count: 2,
+      is_customized: false,
+      development_keywords: ['发展', '经济', '市场'],
+      security_keywords: ['安全', '风险', '防汛'],
+      updated_at: null,
+    },
+    {
+      id: 2,
+      code: 'state_council_executive_meeting',
+      name: '国务院常务会议',
+      policy_count: 1,
+      is_customized: false,
+      development_keywords: ['发展', '经济', '市场'],
+      security_keywords: ['安全', '风险', '防汛'],
+      updated_at: null,
+    },
+  ],
+}
+
 const logs = {
   items: [{ id: 1, level: 'info', message: '词频分析完成。', context: {}, created_at: '2026-07-31T04:01:00Z' }],
   total: 1,
@@ -89,8 +120,18 @@ const comparisonReport = {
 }
 
 function mockFetch(task: object = succeededTask, list: object[] = [succeededTask]) {
-  return vi.fn().mockImplementation((input: string | URL | Request) => {
+  return vi.fn().mockImplementation((input: string | URL | Request, options?: RequestInit) => {
     const url = String(input)
+    if (url.includes('/analysis/sentiment-keywords')) {
+      if (options?.method === 'PUT' || options?.method === 'DELETE') {
+        return Promise.resolve({
+          ...sentimentKeywords.categories[0],
+          is_customized: options.method === 'PUT',
+          updated_at: '2026-11-28T15:00:00Z',
+        })
+      }
+      return Promise.resolve(jsonResponse(sentimentKeywords))
+    }
     if (url.includes('/analysis/sentiment')) return Promise.resolve(jsonResponse(sentiment))
     if (url.includes('/comparison-report')) return Promise.resolve(jsonResponse(comparisonReport))
     if (url.includes('/words')) return Promise.resolve(jsonResponse(words))
@@ -109,7 +150,10 @@ async function renderAnalysis(path = '/analysis?taskId=51') {
     routes: [{ path: '/analysis', name: 'analysis', component: AnalysisView }],
   })
   await router.push(path)
-  return render(AnalysisView, { global: { plugins: [router] } })
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useAuthStore().user = { id: 1, username: 'admin', role: 'admin', pages: [] }
+  return render(AnalysisView, { global: { plugins: [pinia, router] } })
 }
 
 describe('政策分析', () => {
@@ -164,6 +208,33 @@ describe('政策分析', () => {
     await fireEvent.update(screen.getByLabelText('政策类别'), '2')
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('category_id=2'))).toBe(true),
+    )
+  })
+
+  it('管理员可配置当前类别的情绪关键词', async () => {
+    const fetchMock = mockFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    await renderAnalysis()
+
+    expect(await screen.findByText('配置「中央政治局会议」的情绪关键词')).toBeInTheDocument()
+    const development = screen.getByLabelText('发展关键词') as HTMLTextAreaElement
+    const security = screen.getByLabelText('安全关键词') as HTMLTextAreaElement
+    expect(development.value).toContain('发展')
+    expect(security.value).toContain('安全')
+
+    await fireEvent.update(development, '经济\n科技创新')
+    await fireEvent.update(security, '风险')
+    await fireEvent.click(screen.getByRole('button', { name: '保存当前类别关键词' }))
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, options]) =>
+            String(input).includes('/analysis/sentiment-keywords/1') &&
+            options?.method === 'PUT' &&
+            String(options.body).includes('科技创新'),
+        ),
+      ).toBe(true),
     )
   })
 

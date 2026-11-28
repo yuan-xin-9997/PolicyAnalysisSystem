@@ -20,11 +20,19 @@ from policy_analysis.analysis.schemas import (
     PolicyComparisonReport,
     PolicySentimentFeed,
     PolicySentimentResult,
+    SentimentKeywordCategory,
+    SentimentKeywordSettingsResult,
+    SentimentKeywordUpdateRequest,
     WordFrequencyResult,
     WordRelationResult,
 )
 from policy_analysis.analysis.service import AnalysisService
-from policy_analysis.auth.permissions import PageCode, require_page, require_page_csrf
+from policy_analysis.auth.permissions import (
+    PageCode,
+    require_admin_csrf,
+    require_page,
+    require_page_csrf,
+)
 from policy_analysis.auth.service import PublicUser
 from policy_analysis.core.errors import APIError
 
@@ -44,6 +52,44 @@ def get_analysis_service(request: Request) -> AnalysisService:
 
 def _validation_error() -> APIError:
     return APIError(status_code=422, code="VALIDATION_ERROR", message="请求参数无效。")
+
+
+@router.get("/sentiment-keywords", response_model=SentimentKeywordSettingsResult)
+def get_sentiment_keywords(
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> SentimentKeywordSettingsResult:
+    return service.sentiment_keyword_settings()
+
+
+@router.put(
+    "/sentiment-keywords/{category_id}",
+    response_model=SentimentKeywordCategory,
+)
+def update_sentiment_keywords(
+    category_id: PositiveIdPath,
+    body: SentimentKeywordUpdateRequest,
+    user: PublicUser = Depends(require_admin_csrf),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> SentimentKeywordCategory:
+    return service.update_sentiment_keyword_settings(
+        category_id,
+        body.development_keywords,
+        body.security_keywords,
+        updated_by=user.id,
+    )
+
+
+@router.delete(
+    "/sentiment-keywords/{category_id}",
+    response_model=SentimentKeywordCategory,
+)
+def reset_sentiment_keywords(
+    category_id: PositiveIdPath,
+    _user: PublicUser = Depends(require_admin_csrf),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> SentimentKeywordCategory:
+    return service.reset_sentiment_keyword_settings(category_id)
 
 
 @router.get("/policy-sentiment", response_model=PolicySentimentFeed)

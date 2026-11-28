@@ -160,6 +160,7 @@ npm --prefix src/app/frontend run test:e2e
 - 任务完成后提供三个视图：词频排行（支持按频次/TF-IDF 排序）、词云（ECharts wordCloud）、关键词关系图（ECharts Graph 力导向）；
 - 页面内展示任务状态与历史分析任务列表，所有时间以北京时间显示。
 - 页面顶部提供「政策用词情绪」图：按所选政策类别提取可见政策的标题与正文，横轴为发生时间，纵轴为 -100（安全）到 +100（发展）的用词得分；发展词与安全词按出现次数计分，±15 以内为均衡；同类政策按发生时间连线，悬停点可查看词频依据，双击圆点打开政策详情；
+- 管理员可在情绪图下方按政策类别编辑发展词和安全词；保存后该类别立即按新词表重算，其他类别继续使用系统默认词表；「恢复系统默认」删除该类别自定义配置；
 - 勾选至少两篇不同政策后，可点击「文本特征比较」异步生成文本特征比较报告；报告包含政策概览、共同关注点、核心关键词，以及全部两两组合的文本特征相似度、共同关键词和各自独有关键词；
 - 文本特征比较报告与任务一同持久化，可从历史分析任务中再次查看。
 
@@ -169,6 +170,9 @@ npm --prefix src/app/frontend run test:e2e
 - `POST /api/v1/analysis/comparison-tasks`：选择至少两篇不同政策创建差异比对任务；
 - `GET /api/v1/analysis/tasks/{task_id}/comparison-report`：查询已完成任务的结构化文本特征比较报告；
 - `GET /api/v1/analysis/sentiment?category_id=...`：按类别返回政策用词情绪点、词频依据和可选类别列表；
+- `GET /api/v1/analysis/sentiment-keywords`：返回系统默认词表和每个类别的生效词表/是否自定义；
+- `PUT /api/v1/analysis/sentiment-keywords/{category_id}`：管理员保存类别自定义词表；
+- `DELETE /api/v1/analysis/sentiment-keywords/{category_id}`：管理员恢复类别默认词表；
 - `GET /api/v1/analysis/policy-sentiment`：面向外部系统的只读情绪数据接口，支持分页、类别/发生时间/更新时间过滤；认证与字段说明见 [政策用词情绪数据接口](integration-policy-sentiment.md)；
 - `GET /api/v1/analysis/tasks`：历史任务分页列表；
 - `GET /api/v1/analysis/tasks/{task_id}`：任务状态详情；

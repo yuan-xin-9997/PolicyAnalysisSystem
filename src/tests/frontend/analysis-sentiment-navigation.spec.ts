@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -11,6 +12,7 @@ vi.mock('../../app/frontend/src/components/charts/PolicySentimentChart.vue', () 
 }))
 
 import AnalysisView from '../../app/frontend/src/views/analysis/AnalysisView.vue'
+import { useAuthStore } from '../../app/frontend/src/stores/auth'
 
 function jsonResponse(body: object): Response {
   return new Response(JSON.stringify(body), {
@@ -26,6 +28,9 @@ describe('政策情绪图交互', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((input: string | URL | Request) => {
+        if (String(input).includes('/analysis/sentiment-keywords')) {
+          return Promise.resolve(jsonResponse({ defaults: { development_keywords: ['发展'], security_keywords: ['安全'] }, categories: [] }))
+        }
         if (String(input).includes('/analysis/sentiment')) {
           return Promise.resolve(
             jsonResponse({
@@ -65,7 +70,10 @@ describe('政策情绪图交互', () => {
     })
     await router.push('/analysis')
 
-    const wrapper = mount(AnalysisView, { global: { plugins: [router] } })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useAuthStore().user = { id: 1, username: 'admin', role: 'admin', pages: [] }
+    const wrapper = mount(AnalysisView, { global: { plugins: [pinia, router] } })
     await flushPromises()
     await wrapper.get('[data-testid="open-policy"]').trigger('click')
     await flushPromises()

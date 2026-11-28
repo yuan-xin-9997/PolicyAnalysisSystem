@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, apiRequest } from '../../api/client'
 import type {
@@ -8,9 +8,12 @@ import type {
   AnalysisTaskSummary,
   PolicyComparisonReport,
   PolicySentimentResult,
+  SentimentKeywordCategory,
+  SentimentKeywordSettingsResult,
   WordFrequencyResult,
   WordRelationResult,
 } from '../../api/types'
+import { useAuthStore } from '../../stores/auth'
 import { formatBeijingTime } from '../../utils/time'
 import WordCloudChart from '../../components/charts/WordCloudChart.vue'
 import PolicySentimentChart from '../../components/charts/PolicySentimentChart.vue'
@@ -20,6 +23,8 @@ type Tab = 'frequency' | 'cloud' | 'graph'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const isAdmin = computed(() => auth.user?.role === 'admin')
 
 const activeTab = ref<Tab>('frequency')
 const task = ref<AnalysisTaskSummary | null>(null)
@@ -32,6 +37,11 @@ const sentiment = ref<PolicySentimentResult | null>(null)
 const sentimentCategoryId = ref('')
 const sentimentLoading = ref(true)
 const sentimentError = ref('')
+const keywordSettings = ref<SentimentKeywordSettingsResult | null>(null)
+const keywordError = ref('')
+const keywordMessage = ref('')
+const keywordSaving = ref(false)
+const keywordDraft = reactive({ development: '', security: '' })
 const loadError = ref('')
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -44,6 +54,13 @@ const taskId = computed(() => {
 
 const isRunning = computed(
   () => task.value?.status === 'pending' || task.value?.status === 'running',
+)
+
+const selectedKeywordCategory = computed(
+  () =>
+    keywordSettings.value?.categories.find(
+      (category) => String(category.id) === sentimentCategoryId.value,
+    ) ?? null,
 )
 
 const sentimentBreakdown = computed(() => {
@@ -124,6 +141,101 @@ async function pollTick(): Promise<void> {
   schedulePoll()
 }
 
+async function loadKeywordSettings(): Promise<void> {
+  if (!isAdmin.value) return
+  try {
+    keywordSettings.value = await apiRequest<SentimentKeywordSettingsResult>(
+      '/analysis/sentiment-keywords',
+    )
+    syncKeywordDraft()
+  } catch (error) {
+    keywordError.value =
+      error instanceof ApiError ? error.message : '情绪关键词配置加载失败。'
+  }
+}
+
+function syncKeywordDraft(): void {
+  const category = selectedKeywordCategory.value
+  keywordDraft.development = category?.development_keywords.join('\n') ?? ''
+  keywordDraft.security = category?.security_keywords.join('\n') ?? ''
+}
+
+function parseKeywords(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\s,，、;；]+/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ]
+}
+
+async function saveKeywordSettings(): Promise<void> {
+  const category = selectedKeywordCategory.value
+  if (!category) return
+  const development = parseKeywords(keywordDraft.development)
+  const security = parseKeywords(keywordDraft.security)
+  if (development.length === 0 && security.length === 0) {
+    keywordError.value = '发展关键词和安全关键词不能同时为空。'
+    return
+  }
+  keywordSaving.value = true
+  keywordError.value = ''
+  keywordMessage.value = ''
+  try {
+    const updated = await apiRequest<SentimentKeywordCategory>(
+      `/analysis/sentiment-keywords/${category.id}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          development_keywords: development,
+          security_keywords: security,
+        }),
+      },
+    )
+    replaceKeywordCategory(updated)
+    keywordMessage.value = '已保存，情绪结果已按新关键词重新计算。'
+    await loadSentiment(String(category.id))
+  } catch (error) {
+    keywordError.value = error instanceof ApiError ? error.message : '情绪关键词保存失败。'
+  } finally {
+    keywordSaving.value = false
+  }
+}
+
+async function resetKeywordSettings(): Promise<void> {
+  const category = selectedKeywordCategory.value
+  if (!category) return
+  keywordSaving.value = true
+  keywordError.value = ''
+  keywordMessage.value = ''
+  try {
+    const updated = await apiRequest<SentimentKeywordCategory>(
+      `/analysis/sentiment-keywords/${category.id}`,
+      { method: 'DELETE' },
+    )
+    replaceKeywordCategory(updated)
+    keywordMessage.value = '已恢复系统默认关键词。'
+    await loadSentiment(String(category.id))
+  } catch (error) {
+    keywordError.value = error instanceof ApiError ? error.message : '恢复默认关键词失败。'
+  } finally {
+    keywordSaving.value = false
+  }
+}
+
+function replaceKeywordCategory(updated: SentimentKeywordCategory): void {
+  if (!keywordSettings.value) return
+  keywordSettings.value = {
+    ...keywordSettings.value,
+    categories: keywordSettings.value.categories.map((category) =>
+      category.id === updated.id ? updated : category,
+    ),
+  }
+  syncKeywordDraft()
+}
+
 async function loadSentiment(categoryId = sentimentCategoryId.value): Promise<void> {
   sentimentLoading.value = true
   sentimentError.value = ''
@@ -147,6 +259,7 @@ async function initialize(): Promise<void> {
   await Promise.all([
     loadHistory(),
     loadSentiment(),
+    loadKeywordSettings(),
     (async () => {
       await loadTask()
       if (task.value && task.value.status === 'succeeded') {
@@ -168,6 +281,8 @@ watch(taskId, () => {
   loadError.value = ''
   void initialize()
 })
+
+watch([sentimentCategoryId, keywordSettings], () => syncKeywordDraft())
 
 onMounted(() => void initialize())
 onBeforeUnmount(stopPoll)
@@ -266,6 +381,41 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
         <code>(发展词 - 安全词) / (发展词 + 安全词) × 100</code>；
         ±15 以内记为均衡。悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
       </p>
+
+      <details
+        v-if="isAdmin && selectedKeywordCategory"
+        class="sentiment-keyword-config"
+      >
+        <summary>配置「{{ selectedKeywordCategory.name }}」的情绪关键词</summary>
+        <p class="keyword-source">
+          当前使用：{{ selectedKeywordCategory.is_customized ? '类别自定义关键词' : '系统默认关键词' }}。
+          多个关键词用换行、空格或逗号分隔。
+        </p>
+        <div class="keyword-grid">
+          <label>
+            发展关键词
+            <textarea v-model="keywordDraft.development" rows="5" spellcheck="false"></textarea>
+          </label>
+          <label>
+            安全关键词
+            <textarea v-model="keywordDraft.security" rows="5" spellcheck="false"></textarea>
+          </label>
+        </div>
+        <div class="keyword-actions">
+          <button type="button" :disabled="keywordSaving" @click="saveKeywordSettings">
+            {{ keywordSaving ? '保存中…' : '保存当前类别关键词' }}
+          </button>
+          <button
+            type="button"
+            :disabled="keywordSaving || !selectedKeywordCategory.is_customized"
+            @click="resetKeywordSettings"
+          >
+            恢复系统默认
+          </button>
+        </div>
+        <p v-if="keywordError" role="alert" class="filter-error">{{ keywordError }}</p>
+        <p v-if="keywordMessage" role="status" class="keyword-success">{{ keywordMessage }}</p>
+      </details>
     </section>
 
     <div v-if="task" class="analysis-task">

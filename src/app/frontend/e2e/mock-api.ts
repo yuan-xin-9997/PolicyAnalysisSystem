@@ -36,6 +36,7 @@ export async function installMockApi(page: Page): Promise<void> {
     if (path === '/api/v1/collection-rules') return fulfillJson(route, [rule()])
     if (path === '/api/v1/sources') return fulfillJson(route, [source()])
     if (path === '/api/v1/policy-categories') return fulfillJson(route, [category()])
+    if (path === '/api/v1/analysis/sentiment-keywords') return fulfillJson(route, analysisSentimentKeywords())
     if (path === '/api/v1/analysis/sentiment') return fulfillJson(route, analysisSentiment())
     if (path === '/api/v1/analysis/tasks' && method === 'POST') return fulfillJson(route, { task_id: 51, status: 'pending' })
     if (path === '/api/v1/analysis/tasks' && method === 'GET') return fulfillJson(route, analysisTaskPage())
@@ -224,6 +225,37 @@ function taskLogs(): object {
     total: 1,
     page: 1,
     page_size: 50,
+  }
+}
+
+function analysisSentimentKeywords(): object {
+  return {
+    defaults: {
+      development_keywords: ['发展', '经济', '市场', '资本'],
+      security_keywords: ['安全', '风险', '防汛'],
+    },
+    categories: [
+      {
+        id: 1,
+        code: 'politburo_meeting',
+        name: '中央政治局会议',
+        policy_count: 3,
+        is_customized: false,
+        development_keywords: ['发展', '经济', '市场', '资本'],
+        security_keywords: ['安全', '风险', '防汛'],
+        updated_at: null,
+      },
+      {
+        id: 4,
+        code: 'state_council_executive_meeting',
+        name: '国务院常务会议',
+        policy_count: 2,
+        is_customized: false,
+        development_keywords: ['发展', '经济', '市场', '资本'],
+        security_keywords: ['安全', '风险', '防汛'],
+        updated_at: null,
+      },
+    ],
   }
 }
 

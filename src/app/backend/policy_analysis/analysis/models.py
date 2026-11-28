@@ -231,3 +231,34 @@ class AnalysisComparisonReport(Base):
     )
     report_json: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_utc_now, nullable=False)
+
+
+class SentimentKeywordSetting(Base):
+    __tablename__ = "sentiment_keyword_settings"
+    __table_args__ = (UniqueConstraint("category_id", name="uq_sentiment_keyword_settings_category_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "policy_categories.id",
+            ondelete="CASCADE",
+            name="fk_sentiment_keyword_settings_category_id_policy_categories",
+        ),
+        nullable=False,
+    )
+    development_keywords_json: Mapped[str] = mapped_column(Text, nullable=False)
+    security_keywords_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(),
+        default=_utc_now,
+        onupdate=_utc_now,
+        nullable=False,
+    )
+    updated_by: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            name="fk_sentiment_keyword_settings_updated_by_users",
+        ),
+        nullable=True,
+    )

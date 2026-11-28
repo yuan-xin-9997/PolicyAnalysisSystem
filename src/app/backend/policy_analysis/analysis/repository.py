@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.analysis.models import (
@@ -19,6 +19,7 @@ from policy_analysis.analysis.models import (
     AnalysisTaskStatus,
     AnalysisWordRelation,
     AnalysisWordResult,
+    SentimentKeywordSetting,
 )
 from policy_analysis.analysis.state import transition
 from policy_analysis.policies.models import Policy
@@ -161,6 +162,83 @@ class AnalysisRepository:
                 }
                 for row in rows
             ]
+
+    def all_policy_categories(self) -> list[dict[str, object]]:
+        """Return every active category with its visible policy count."""
+
+        with self._sessions() as session:
+            rows = session.execute(
+                select(
+                    PolicyCategory.id,
+                    PolicyCategory.code,
+                    PolicyCategory.name,
+                    func.count(Policy.id),
+                )
+                .outerjoin(
+                    Policy,
+                    and_(
+                        Policy.category_id == PolicyCategory.id,
+                        Policy.merged_into_policy_id.is_(None),
+                    ),
+                )
+                .where(PolicyCategory.is_active.is_(True))
+                .group_by(PolicyCategory.id, PolicyCategory.code, PolicyCategory.name)
+                .order_by(PolicyCategory.id)
+            ).all()
+            return [
+                {
+                    "id": row[0],
+                    "code": row[1],
+                    "name": row[2],
+                    "policy_count": row[3],
+                }
+                for row in rows
+            ]
+
+    def sentiment_keyword_settings(self) -> dict[int, SentimentKeywordSetting]:
+        with self._sessions() as session:
+            rows = list(session.scalars(select(SentimentKeywordSetting)))
+            session.expunge_all()
+            return {row.category_id: row for row in rows}
+
+    def upsert_sentiment_keyword_setting(
+        self,
+        *,
+        category_id: int,
+        development_keywords: Sequence[str],
+        security_keywords: Sequence[str],
+        updated_by: int | None,
+        now: datetime,
+    ) -> None:
+        payload_development = json.dumps(list(development_keywords), ensure_ascii=False)
+        payload_security = json.dumps(list(security_keywords), ensure_ascii=False)
+        with self._sessions.begin() as session:
+            row = session.scalar(
+                select(SentimentKeywordSetting).where(SentimentKeywordSetting.category_id == category_id)
+            )
+            if row is None:
+                session.add(
+                    SentimentKeywordSetting(
+                        category_id=category_id,
+                        development_keywords_json=payload_development,
+                        security_keywords_json=payload_security,
+                        updated_at=now,
+                        updated_by=updated_by,
+                    )
+                )
+            else:
+                row.development_keywords_json = payload_development
+                row.security_keywords_json = payload_security
+                row.updated_at = now
+                row.updated_by = updated_by
+
+    def delete_sentiment_keyword_setting(self, category_id: int) -> None:
+        with self._sessions.begin() as session:
+            row = session.scalar(
+                select(SentimentKeywordSetting).where(SentimentKeywordSetting.category_id == category_id)
+            )
+            if row is not None:
+                session.delete(row)
 
     def sentiment_feed(
         self,

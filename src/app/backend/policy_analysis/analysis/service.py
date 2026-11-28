@@ -25,6 +25,9 @@ from policy_analysis.analysis.schemas import (
     PolicySentimentResult,
     SentimentCategory,
     SentimentCategoryRef,
+    SentimentKeywordCategory,
+    SentimentKeywordDefaults,
+    SentimentKeywordSettingsResult,
     SentimentModelInfo,
     SentimentSourceRef,
     SentimentTerm,
@@ -33,7 +36,14 @@ from policy_analysis.analysis.schemas import (
     WordRelationItem,
     WordRelationResult,
 )
-from policy_analysis.analysis.sentiment import MODEL_DESCRIPTION, MODEL_NAME, MODEL_VERSION, analyze_sentiment
+from policy_analysis.analysis.sentiment import (
+    DEVELOPMENT_KEYWORDS,
+    MODEL_DESCRIPTION,
+    MODEL_NAME,
+    MODEL_VERSION,
+    SECURITY_KEYWORDS,
+    analyze_sentiment,
+)
 from policy_analysis.core.errors import APIError
 
 
@@ -64,6 +74,88 @@ class AnalysisService:
             raise APIError(status_code=400, code=error.code, message=str(error)) from None
         return CreateAnalysisTaskResponse(task_id=task.id, status=task.status)
 
+    def sentiment_keyword_settings(self) -> SentimentKeywordSettingsResult:
+        categories = self.repository.all_policy_categories()
+        settings = self.repository.sentiment_keyword_settings()
+        return SentimentKeywordSettingsResult(
+            defaults=SentimentKeywordDefaults(
+                development_keywords=list(DEVELOPMENT_KEYWORDS),
+                security_keywords=list(SECURITY_KEYWORDS),
+            ),
+            categories=[self._keyword_category(row, settings.get(int(row["id"]))) for row in categories],
+        )
+
+    def update_sentiment_keyword_settings(
+        self,
+        category_id: int,
+        development_keywords: list[str],
+        security_keywords: list[str],
+        *,
+        updated_by: int | None,
+    ) -> SentimentKeywordCategory:
+        category = next(
+            (row for row in self.repository.all_policy_categories() if int(row["id"]) == category_id),
+            None,
+        )
+        if category is None:
+            raise APIError(status_code=404, code="POLICY_CATEGORY_NOT_FOUND", message="政策类别不存在。")
+        development = _normalize_keywords(development_keywords)
+        security = _normalize_keywords(security_keywords)
+        if not development and not security:
+            raise APIError(
+                status_code=400,
+                code="SENTIMENT_KEYWORDS_EMPTY",
+                message="发展关键词和安全关键词不能同时为空。",
+            )
+        self.repository.upsert_sentiment_keyword_setting(
+            category_id=category_id,
+            development_keywords=development,
+            security_keywords=security,
+            updated_by=updated_by,
+            now=self._now(),
+        )
+        settings = self.repository.sentiment_keyword_settings()
+        return self._keyword_category(category, settings.get(category_id))
+
+    def reset_sentiment_keyword_settings(self, category_id: int) -> SentimentKeywordCategory:
+        category = next(
+            (row for row in self.repository.all_policy_categories() if int(row["id"]) == category_id),
+            None,
+        )
+        if category is None:
+            raise APIError(status_code=404, code="POLICY_CATEGORY_NOT_FOUND", message="政策类别不存在。")
+        self.repository.delete_sentiment_keyword_setting(category_id)
+        return self._keyword_category(category, None)
+
+    def _keyword_category(self, row, setting) -> SentimentKeywordCategory:
+        if setting is None:
+            development = list(DEVELOPMENT_KEYWORDS)
+            security = list(SECURITY_KEYWORDS)
+            updated_at = None
+        else:
+            development = _json_keywords(setting.development_keywords_json)
+            security = _json_keywords(setting.security_keywords_json)
+            updated_at = setting.updated_at
+        return SentimentKeywordCategory(
+            id=int(row["id"]),
+            code=str(row["code"]),
+            name=str(row["name"]),
+            policy_count=int(row["policy_count"]),
+            is_customized=setting is not None,
+            development_keywords=development,
+            security_keywords=security,
+            updated_at=updated_at,
+        )
+
+    def _keywords_for_category(self, category_id: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        setting = self.repository.sentiment_keyword_settings().get(category_id)
+        if setting is None:
+            return DEVELOPMENT_KEYWORDS, SECURITY_KEYWORDS
+        return (
+            tuple(_json_keywords(setting.development_keywords_json)),
+            tuple(_json_keywords(setting.security_keywords_json)),
+        )
+
     def policy_sentiment_feed(
         self,
         *,
@@ -93,9 +185,21 @@ class AnalysisService:
             page_size=page_size,
             order=order,
         )
+        settings = self.repository.sentiment_keyword_settings()
         items = []
         for policy, source, category in rows:
-            result = analyze_sentiment(policy.title, policy.content_text)
+            setting = settings.get(category.id)
+            if setting is None:
+                development_keywords, security_keywords = DEVELOPMENT_KEYWORDS, SECURITY_KEYWORDS
+            else:
+                development_keywords = tuple(_json_keywords(setting.development_keywords_json))
+                security_keywords = tuple(_json_keywords(setting.security_keywords_json))
+            result = analyze_sentiment(
+                policy.title,
+                policy.content_text,
+                development_keywords=development_keywords,
+                security_keywords=security_keywords,
+            )
             occurred_on = (
                 policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
             )
@@ -122,6 +226,7 @@ class AnalysisService:
                         security_terms=[
                             SentimentTerm(term=term.term, count=term.count) for term in result.security_terms
                         ],
+                        keyword_source="category" if setting is not None else "default",
                     ),
                 )
             )
@@ -175,8 +280,14 @@ class AnalysisService:
 
         items: list[PolicySentimentPoint] = []
         if selected is not None:
+            development_keywords, security_keywords = self._keywords_for_category(selected.id)
             for policy in self.repository.sentiment_policies(selected.id):
-                result = analyze_sentiment(policy.title, policy.content_text)
+                result = analyze_sentiment(
+                    policy.title,
+                    policy.content_text,
+                    development_keywords=development_keywords,
+                    security_keywords=security_keywords,
+                )
                 occurred_on = (
                     policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
                 )
@@ -285,6 +396,22 @@ class AnalysisService:
     def _require_task(self, task_id: int) -> None:
         if self.repository.get(task_id) is None:
             raise APIError(status_code=404, code="ANALYSIS_TASK_NOT_FOUND", message="分析任务不存在。")
+
+
+def _normalize_keywords(values: list[str]) -> list[str]:
+    result: list[str] = []
+    for value in values:
+        keyword = value.strip()
+        if keyword and keyword not in result:
+            result.append(keyword)
+    return result
+
+
+def _json_keywords(raw: str) -> list[str]:
+    value = json.loads(raw)
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError("SENTIMENT_KEYWORDS_INVALID")
+    return value
 
 
 def _task_to_summary(task: AnalysisTask) -> AnalysisTaskSummary:

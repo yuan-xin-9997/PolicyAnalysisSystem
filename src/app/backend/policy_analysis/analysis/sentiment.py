@@ -118,12 +118,24 @@ class SentimentScore:
     security_terms: tuple[SentimentTerm, ...]
 
 
-def analyze_sentiment(title: str, content: str) -> SentimentScore:
+def analyze_sentiment(
+    title: str,
+    content: str,
+    *,
+    development_keywords: tuple[str, ...] | None = None,
+    security_keywords: tuple[str, ...] | None = None,
+) -> SentimentScore:
     """Score policy wording from -100 (security) to +100 (development)."""
 
     text = f"{title}\n{content}" if title else content
-    development = _terms(DEVELOPMENT_KEYWORDS, text)
-    security = _terms(SECURITY_KEYWORDS, text)
+    development = _terms(
+        DEVELOPMENT_KEYWORDS if development_keywords is None else development_keywords,
+        text,
+    )
+    security = _terms(
+        SECURITY_KEYWORDS if security_keywords is None else security_keywords,
+        text,
+    )
     development_count = sum(item.count for item in development)
     security_count = sum(item.count for item in security)
     total = development_count + security_count

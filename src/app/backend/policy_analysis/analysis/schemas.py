@@ -148,6 +148,44 @@ class PolicySentimentDetail(StrictModel):
     security_count: int = Field(ge=0)
     development_terms: list[SentimentTerm]
     security_terms: list[SentimentTerm]
+    keyword_source: str
+
+
+class SentimentKeywordDefaults(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    development_keywords: list[str]
+    security_keywords: list[str]
+
+
+class SentimentKeywordCategory(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+    policy_count: int = Field(ge=0)
+    is_customized: bool
+    development_keywords: list[str]
+    security_keywords: list[str]
+    updated_at: datetime | None
+
+
+class SentimentKeywordSettingsResult(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    defaults: SentimentKeywordDefaults
+    categories: list[SentimentKeywordCategory]
+
+
+Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+
+
+class SentimentKeywordUpdateRequest(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    development_keywords: list[Keyword] = Field(max_length=200)
+    security_keywords: list[Keyword] = Field(max_length=200)
 
 
 class SentimentModelInfo(StrictModel):

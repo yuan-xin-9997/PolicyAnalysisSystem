@@ -49,3 +49,18 @@ def test_balanced_or_empty_language_is_neutral() -> None:
     assert empty.score == 0
     assert empty.development_terms == ()
     assert empty.security_terms == ()
+
+
+def test_custom_keywords_override_defaults_for_one_category() -> None:
+    result = analyze_sentiment(
+        "人工智能产业规划",
+        "人工智能是核心，产业是基础。",
+        development_keywords=("人工智能",),
+        security_keywords=(),
+    )
+
+    assert result.label == SENTIMENT_DEVELOPMENT
+    assert result.score == 100
+    assert result.development_count == 2
+    assert result.security_count == 0
+    assert result.development_terms[0].term == "人工智能"

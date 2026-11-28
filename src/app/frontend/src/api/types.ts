@@ -238,6 +238,27 @@ export interface PolicySentimentPoint {
   security_terms: SentimentTerm[]
 }
 
+export interface SentimentKeywordDefaults {
+  development_keywords: string[]
+  security_keywords: string[]
+}
+
+export interface SentimentKeywordCategory {
+  id: number
+  code: string
+  name: string
+  policy_count: number
+  is_customized: boolean
+  development_keywords: string[]
+  security_keywords: string[]
+  updated_at: string | null
+}
+
+export interface SentimentKeywordSettingsResult {
+  defaults: SentimentKeywordDefaults
+  categories: SentimentKeywordCategory[]
+}
+
 export interface PolicySentimentResult {
   categories: SentimentCategory[]
   category: SentimentCategory | null

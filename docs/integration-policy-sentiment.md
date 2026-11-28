@@ -143,6 +143,7 @@ curl -sS \
 - `label`：`发展`（≥ 15）、`安全`（≤ -15）、`均衡`；
 - `development_count` / `security_count`：发展词、安全词总出现次数；
 - `development_terms` / `security_terms`：贡献最大的词及次数（最多 5 个）。
+- `keyword_source`：`default` 表示使用系统默认词表，`category` 表示使用该政策类别的自定义词表。
 
 计分公式：
 

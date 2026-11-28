@@ -264,6 +264,7 @@ def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
     assert item["sentiment"]["score"] > 0
     assert item["sentiment"]["development_terms"]
     assert item["sentiment"]["security_terms"] == []
+    assert item["sentiment"]["keyword_source"] == "default"
 
     category_id = body["categories"][0]["id"]
     filtered = admin_client.get(
@@ -279,3 +280,64 @@ def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
     )
     assert invalid.status_code == 400
     assert invalid.json()["error"]["code"] == "INVALID_DATE_RANGE"
+
+
+def test_sentiment_keywords_can_be_customized_per_category(
+    admin_client: TestClient,
+    policy_id: int,
+) -> None:
+    initial = admin_client.get("/api/v1/analysis/sentiment-keywords")
+    assert initial.status_code == 200
+    body = initial.json()
+    assert body["defaults"]["development_keywords"]
+    category = body["categories"][0]
+    assert category["code"] == "ai"
+    assert category["is_customized"] is False
+
+    updated = admin_client.put(
+        f"/api/v1/analysis/sentiment-keywords/{category['id']}",
+        headers=csrf(admin_client),
+        json={
+            "development_keywords": ["不存在的词"],
+            "security_keywords": ["人工智能"],
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["is_customized"] is True
+    assert updated.json()["security_keywords"] == ["人工智能"]
+
+    chart = admin_client.get(
+        "/api/v1/analysis/sentiment",
+        params={"category_id": category["id"]},
+    )
+    assert chart.status_code == 200
+    point = chart.json()["items"][0]
+    assert point["label"] == "安全"
+    assert point["score"] == -100
+    assert point["development_count"] == 0
+    assert point["security_count"] >= 1
+
+    feed = admin_client.get(
+        "/api/v1/analysis/policy-sentiment",
+        params={"category_id": category["id"]},
+    )
+    assert feed.status_code == 200
+    feed_item = feed.json()["items"][0]
+    assert feed_item["sentiment"]["keyword_source"] == "category"
+    assert feed_item["sentiment"]["label"] == "安全"
+
+    reset = admin_client.delete(
+        f"/api/v1/analysis/sentiment-keywords/{category['id']}",
+        headers=csrf(admin_client),
+    )
+    assert reset.status_code == 200
+    assert reset.json()["is_customized"] is False
+    assert reset.json()["development_keywords"] == body["defaults"]["development_keywords"]
+
+    rejected = admin_client.put(
+        f"/api/v1/analysis/sentiment-keywords/{category['id']}",
+        headers=csrf(admin_client),
+        json={"development_keywords": [], "security_keywords": []},
+    )
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["code"] == "SENTIMENT_KEYWORDS_EMPTY"
