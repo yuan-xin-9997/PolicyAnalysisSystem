@@ -16,12 +16,15 @@ from policy_analysis.core.errors import APIError
 from policy_analysis.policies.models import Policy, PolicyRevision
 from policy_analysis.policies.repository import PolicyRecord, PolicyRepository
 from policy_analysis.policies.schemas import (
+    MAX_TIMELINE_POINTS,
     PolicyDetail,
     PolicyFilterOptions,
     PolicyListItem,
     PolicyPage,
     PolicyQuery,
     PolicyReferenceRead,
+    PolicyTimeline,
+    PolicyTimelinePoint,
     PolicyUpsertResult,
     PolicyWrite,
 )
@@ -235,6 +238,29 @@ class PolicyService:
                 raise APIError(status_code=404, code="POLICY_NOT_FOUND", message="政策不存在。")
             item = _record_to_list_item(record)
             return PolicyDetail(**item.model_dump(), content_text=record.policy.content_text)
+
+    def timeline(self) -> PolicyTimeline:
+        with self._sessions() as session:
+            records, total = PolicyRepository(session).timeline(MAX_TIMELINE_POINTS)
+            items = [
+                PolicyTimelinePoint(
+                    id=record.id,
+                    title=record.title,
+                    category=PolicyReferenceRead(
+                        id=record.category_id,
+                        code=record.category_code,
+                        name=record.category_name,
+                    ),
+                    publisher=record.publisher,
+                    published_at=record.published_at,
+                )
+                for record in records
+            ]
+            return PolicyTimeline(
+                items=items,
+                total=total,
+                truncated=total > len(items),
+            )
 
     def filter_options(self) -> PolicyFilterOptions:
         with self._sessions() as session:

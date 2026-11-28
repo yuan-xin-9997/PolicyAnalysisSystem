@@ -52,6 +52,20 @@ export interface PolicyFilterOptions {
   sources: PolicyReference[]
 }
 
+export interface PolicyTimelinePoint {
+  id: number
+  title: string
+  category: PolicyReference
+  publisher: string
+  published_at: string
+}
+
+export interface PolicyTimeline {
+  items: PolicyTimelinePoint[]
+  total: number
+  truncated: boolean
+}
+
 export type TaskStatus =
   | 'pending'
   | 'running'

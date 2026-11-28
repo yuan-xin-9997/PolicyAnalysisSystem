@@ -25,6 +25,7 @@ export async function installMockApi(page: Page): Promise<void> {
     }
     if (path === '/api/v1/system/info') return fulfillJson(route, { version: 'v0.e2e', commit_sha: 'e2etest' })
     if (path === '/api/v1/policies/filters') return fulfillJson(route, policyFilterOptions())
+    if (path === '/api/v1/policies/timeline') return fulfillJson(route, policyTimeline())
     if (path === '/api/v1/policies') return fulfillJson(route, policyPage())
     if (path === '/api/v1/policies/7') return fulfillJson(route, policyDetail())
     if (path === '/api/v1/tasks' && method === 'GET') return fulfillJson(route, taskPage())
@@ -123,6 +124,36 @@ function policyPage(): object {
     page_size: 20,
     sort_by: 'published_at',
     sort_order: 'desc',
+  }
+}
+
+function policyTimeline(): object {
+  return {
+    items: [
+      {
+        id: 7,
+        title: '中央政治局召开会议',
+        category: category(),
+        publisher: '新华社',
+        published_at: '2026-07-31T01:00:00Z',
+      },
+      {
+        id: 8,
+        title: '国务院常务会议部署经济工作',
+        category: { id: 2, code: 'state_council_executive_meeting', name: '国务院常务会议' },
+        publisher: '新华社',
+        published_at: '2026-08-02T02:00:00Z',
+      },
+      {
+        id: 9,
+        title: '经济形势座谈会',
+        category: { id: 3, code: 'economy', name: '经济工作' },
+        publisher: '中国政府网',
+        published_at: '2026-08-15T02:00:00Z',
+      },
+    ],
+    total: 3,
+    truncated: false,
   }
 }
 

@@ -48,7 +48,7 @@
 
 | scope | 原权限约束 | 能力 |
 | --- | --- | --- |
-| `policies:read` | policies 页面 | 政策检索、筛选项、详情 |
+| `policies:read` | policies 页面 | 政策检索、筛选项、时间轴图谱、详情 |
 | `rules:read` | tasks 页面 | 来源、类别、采集规则 |
 | `rules:write` | 管理员 | 创建、修改采集规则 |
 | `tasks:read` | tasks 页面 | 采集任务、进度、条目、日志 |

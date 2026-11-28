@@ -18,6 +18,7 @@ from policy_analysis.policies.schemas import (
     PolicyFilterOptions,
     PolicyPage,
     PolicyQuery,
+    PolicyTimeline,
 )
 from policy_analysis.policies.service import PolicyService
 
@@ -101,6 +102,16 @@ def get_policy_filter_options(
 ) -> PolicyFilterOptions:
     _validate_query_keys(request, set())
     return service.filter_options()
+
+
+@router.get("/timeline", response_model=PolicyTimeline)
+def get_policy_timeline(
+    request: Request,
+    _user: PublicUser = Depends(require_policies_page),
+    service: PolicyService = Depends(get_policy_service),
+) -> PolicyTimeline:
+    _validate_query_keys(request, set())
+    return service.timeline()
 
 
 @router.get("/{policy_id}", response_model=PolicyDetail)

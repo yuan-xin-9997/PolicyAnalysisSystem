@@ -32,6 +32,7 @@ export const PAGE_NAVIGATION_ITEMS: readonly PageNavigationItem[] = [
 
 /** 侧栏菜单；系统管理下的二级菜单共用同一个页面权限闭集。 */
 export const SIDEBAR_NAVIGATION: readonly NavigationEntry[] = [
+  { code: 'policies', label: '政策图谱', path: '/graph' },
   { code: 'policies', label: '政策数据库', path: '/policies' },
   { code: 'tasks', label: '任务中心', path: '/tasks' },
   { code: 'push', label: '推送管理', path: '/push' },

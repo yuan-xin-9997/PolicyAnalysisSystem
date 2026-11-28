@@ -239,22 +239,26 @@ def test_policy_reads_require_session_and_policies_page_permission(
     with client_context(app) as anonymous:
         assert anonymous.get("/api/v1/policies").status_code == 401
         assert anonymous.get("/api/v1/policies/filters").status_code == 401
+        assert anonymous.get("/api/v1/policies/timeline").status_code == 401
         assert anonymous.get(f"/api/v1/policies/{policy_id}").status_code == 401
     with client_context(app) as reader:
         _login(reader, "reader", "reader123")
         assert reader.get("/api/v1/policies").status_code == 403
         assert reader.get("/api/v1/policies/filters").status_code == 403
+        assert reader.get("/api/v1/policies/timeline").status_code == 403
         with sessions.begin() as database:
             user = database.scalar(select(User).where(User.username == "reader"))
             assert user is not None
             database.add(PagePermission(user_id=user.id, page_code="policies"))
         assert reader.get("/api/v1/policies").status_code == 200
         assert reader.get("/api/v1/policies/filters").status_code == 200
+        assert reader.get("/api/v1/policies/timeline").status_code == 200
         assert reader.get(f"/api/v1/policies/{policy_id}").status_code == 200
     with client_context(app) as admin:
         _login(admin, "admin", "admin123")
         assert admin.get("/api/v1/policies").status_code == 200
         assert admin.get("/api/v1/policies/filters").status_code == 200
+        assert admin.get("/api/v1/policies/timeline").status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -326,6 +330,69 @@ def test_policy_filter_options_are_distinct_sorted_and_only_reference_existing_p
             {"id": policy_records["xinhua"], "code": "xinhua", "name": "新华网"},
         ],
     }
+
+
+def test_policy_timeline_returns_lightweight_sorted_points(
+    policy_api_runtime: tuple[FastAPI, sessionmaker[Session], Path, Engine],
+    policy_records: dict[str, object],
+    client_context: Callable[..., AbstractContextManager[TestClient]],
+) -> None:
+    app, _sessions, _password_file, _engine = policy_api_runtime
+    with client_context(app) as admin:
+        _login(admin, "admin", "admin123")
+        response = admin.get("/api/v1/policies/timeline")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert body["truncated"] is False
+    assert [item["title"] for item in body["items"]] == [
+        "国务院召开经济形势座谈会",
+        "中共中央政治局召开会议 审议重要文件",
+        "中共中央政治局召开会议 研究经济工作",
+    ]
+    assert all(
+        set(item) == {"id", "title", "category", "publisher", "published_at"} for item in body["items"]
+    )
+    assert body["items"][0]["category"] == {
+        "id": policy_records["economy"],
+        "code": "economy",
+        "name": "经济工作",
+    }
+    assert body["items"][0]["published_at"] == "2026-07-28T01:00:00Z"
+
+
+def test_policy_timeline_reports_truncation(
+    policy_api_runtime: tuple[FastAPI, sessionmaker[Session], Path, Engine],
+    policy_records: dict[str, object],
+    client_context: Callable[..., AbstractContextManager[TestClient]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("policy_analysis.policies.service.MAX_TIMELINE_POINTS", 2)
+    app, _sessions, _password_file, _engine = policy_api_runtime
+    with client_context(app) as admin:
+        _login(admin, "admin", "admin123")
+        response = admin.get("/api/v1/policies/timeline")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["items"]) == 2
+    assert body["total"] == 3
+    assert body["truncated"] is True
+
+
+def test_policy_timeline_rejects_query_parameters(
+    policy_api_runtime: tuple[FastAPI, sessionmaker[Session], Path, Engine],
+    policy_records: dict[str, object],
+    client_context: Callable[..., AbstractContextManager[TestClient]],
+) -> None:
+    app, _sessions, _password_file, _engine = policy_api_runtime
+    with client_context(app) as admin:
+        _login(admin, "admin", "admin123")
+        response = admin.get("/api/v1/policies/timeline?category_id=1")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.parametrize(

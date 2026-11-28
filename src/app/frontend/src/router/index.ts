@@ -15,6 +15,7 @@ import LoginView from '../views/LoginView.vue'
 import NoAccessView from '../views/NoAccessView.vue'
 import PlaceholderView from '../views/PlaceholderView.vue'
 import PolicyDetailView from '../views/policies/PolicyDetailView.vue'
+import PolicyGraphView from '../views/policies/PolicyGraphView.vue'
 import PolicyListView from '../views/policies/PolicyListView.vue'
 import SettingsView from '../views/SettingsView.vue'
 import RuleListView from '../views/tasks/RuleListView.vue'
@@ -34,6 +35,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: AppLayout,
     children: [
+      { path: 'graph', name: 'policy-graph', component: PolicyGraphView, meta: { page: 'policies' } },
       { path: 'policies', name: 'policies', component: PolicyListView, meta: { page: 'policies' } },
       {
         path: 'policies/:policyId',

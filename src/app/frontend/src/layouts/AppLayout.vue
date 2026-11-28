@@ -138,7 +138,7 @@ async function signOut(): Promise<void> {
       </div>
 
       <nav class="main-nav" aria-label="主导航">
-        <template v-for="entry in visibleNavigation" :key="isNavigationGroup(entry) ? entry.key : entry.code">
+        <template v-for="entry in visibleNavigation" :key="isNavigationGroup(entry) ? entry.key : entry.path">
           <RouterLink
             v-if="!isNavigationGroup(entry)"
             :to="entry.path"

@@ -31,6 +31,7 @@ BoundedHash = Annotated[
 BoundedArtifactId = Annotated[str, StringConstraints(min_length=1, max_length=256)]
 MAX_POLICY_PAGE = 1_000_000
 MAX_POLICY_PAGE_SIZE = 10_000
+MAX_TIMELINE_POINTS = 10_000
 
 
 class StrictModel(BaseModel):
@@ -172,6 +173,24 @@ class PolicyFilterOptions(StrictModel):
     publishers: list[str]
     categories: list[PolicyReferenceRead]
     sources: list[PolicyReferenceRead]
+
+
+class PolicyTimelinePoint(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int
+    title: str
+    category: PolicyReferenceRead
+    publisher: str
+    published_at: datetime
+
+
+class PolicyTimeline(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    items: list[PolicyTimelinePoint]
+    total: int = Field(ge=0)
+    truncated: bool
 
 
 class PolicyListItem(StrictModel):

@@ -16,6 +16,11 @@ test('管理员登录后可见全部导航并能退出', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'AI 接入' })).toBeVisible()
   await expect(page.getByText('v0.e2e')).toBeVisible()
 
+  await page.getByRole('link', { name: '政策图谱' }).click()
+  await expect(page).toHaveURL(/\/graph$/)
+  await expect(page.getByRole('heading', { name: '政策图谱' })).toBeVisible()
+  await expect(page.getByTestId('timeline-point')).toHaveCount(3)
+
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })

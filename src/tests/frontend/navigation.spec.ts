@@ -24,6 +24,7 @@ describe('权限导航', () => {
 
     const navigation = screen.getByRole('navigation', { name: '主导航' })
     expect(navigation).toHaveTextContent('政策数据库')
+    expect(within(navigation).getByRole('link', { name: '政策图谱' })).toBeInTheDocument()
     expect(within(navigation).getByRole('button', { name: '系统管理' })).toBeInTheDocument()
     expect(within(navigation).getByRole('link', { name: 'AI 接入' })).toBeInTheDocument()
     expect(within(navigation).queryByText('权限管理')).not.toBeInTheDocument()
@@ -62,7 +63,7 @@ describe('权限导航', () => {
     render(App, { global: { plugins: [pinia, router] } })
 
     const navigation = screen.getByRole('navigation', { name: '主导航' })
-    for (const item of ['政策数据库', '任务中心', '推送管理', '政策分析']) {
+    for (const item of ['政策图谱', '政策数据库', '任务中心', '推送管理', '政策分析']) {
       expect(within(navigation).getByRole('link', { name: item })).toBeInTheDocument()
     }
     const system = within(navigation).getByRole('button', { name: '系统管理' })
@@ -158,6 +159,19 @@ describe('权限导航', () => {
     await router.isReady()
 
     expect(router.currentRoute.value.path).toBe('/policies')
+  })
+
+  it('没有政策权限时无法直接访问政策图谱', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const auth = useAuthStore()
+    auth.user = { id: 2, username: 'reader', role: 'user', pages: ['tasks'] }
+    const router = createPolicyRouter(pinia, createMemoryHistory())
+
+    await router.push('/graph')
+    await router.isReady()
+
+    expect(router.currentRoute.value.path).toBe('/tasks')
   })
 
   it('已登录访问登录页时跳到首个授权页', async () => {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date as _date
+from datetime import datetime
 
 from sqlalchemy import column, func, select, table, text
 from sqlalchemy.orm import Session
@@ -20,6 +21,17 @@ class PolicyRecord:
     source: Source
     category: PolicyCategory
     latest_task_id: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyTimelineRecord:
+    id: int
+    title: str
+    category_id: int
+    category_code: str
+    category_name: str
+    publisher: str
+    published_at: datetime
 
 
 class PolicyRepository:
@@ -118,6 +130,41 @@ class PolicyRepository:
                     source=row[1],
                     category=row[2],
                     latest_task_id=row[3],
+                )
+                for row in rows
+            ],
+            total,
+        )
+
+    def timeline(self, limit: int) -> tuple[list[PolicyTimelineRecord], int]:
+        """Return lightweight, date-ordered points for the policy timeline."""
+
+        total = int(self._session.scalar(select(func.count(Policy.id))) or 0)
+        statement = (
+            select(
+                Policy.id,
+                Policy.title,
+                Policy.category_id,
+                PolicyCategory.code,
+                PolicyCategory.name,
+                Policy.publisher,
+                Policy.published_at,
+            )
+            .join(PolicyCategory, PolicyCategory.id == Policy.category_id)
+            .order_by(Policy.published_at.asc(), Policy.id.asc())
+            .limit(limit)
+        )
+        rows = self._session.execute(statement).all()
+        return (
+            [
+                PolicyTimelineRecord(
+                    id=row[0],
+                    title=row[1],
+                    category_id=row[2],
+                    category_code=row[3],
+                    category_name=row[4],
+                    publisher=row[5],
+                    published_at=row[6],
                 )
                 for row in rows
             ],
