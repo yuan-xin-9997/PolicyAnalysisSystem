@@ -296,7 +296,7 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 .timeline-lanes { position: absolute; z-index: 1; right: 0; left: 0; }
 .timeline-lane { position: relative; border-bottom: 1px solid #e8ece9; }
 .timeline-lane:last-child { border-bottom: 0; }
-.timeline-point { position: absolute; z-index: 3; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; text-decoration: none; transform: translate(-50%, -50%); }
+.timeline-point { position: absolute; z-index: 3; display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%; text-decoration: none; transform: translate(-50%, -50%); }
 .timeline-point .category-marker { width: 13px; height: 13px; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(21 60 50 / 28%); }
 .timeline-point:hover .category-marker, .timeline-point.is-focused .category-marker { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgb(232 182 94 / 80%), 0 2px 6px rgb(21 60 50 / 35%); }
 .timeline-point:focus-visible { outline: 3px solid #d49a42; outline-offset: 1px; }

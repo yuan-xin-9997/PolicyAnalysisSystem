@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
@@ -9,9 +9,9 @@ import { formatBeijingDate, formatBeijingTime } from '../../utils/time'
 const DAY_MS = 86_400_000
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const AXIS_HEIGHT = 46
-const LANE_TOP = 22
-const SUBLANE_GAP = 18
-const MAX_SUBLANES = 5
+const LANE_TOP = 20
+const SUBLANE_GAP = 22
+const MAX_SUBLANES = 10
 const MIN_POINT_GAP = 26
 const SIDE_PADDING = 44
 const MIN_CHART_WIDTH = 760
@@ -67,6 +67,7 @@ const total = ref(0)
 const truncated = ref(false)
 const selectedCategoryIds = ref<number[]>([])
 const focusedPolicy = ref<PolicyTimelinePoint | null>(null)
+const timelineScroll = ref<HTMLElement | null>(null)
 
 const categories = computed<CategoryMeta[]>(() => {
   const grouped = new Map<number, { reference: PolicyReference; count: number }>()
@@ -167,22 +168,26 @@ const ticks = computed<AxisTick[]>(() => {
       }
     }
   } else {
-    const startYear = beijingParts(start).year
-    const endYear = beijingParts(end).year
+    const startYear = beijingParts(rawStart).year
+    const endYear = beijingParts(rawEnd).year
     for (let year = startYear; year <= endYear; year += 1) {
-      const yearStart = beijingTimestamp(year, 1)
-      if (yearStart >= start && yearStart <= end) {
-        result.push({ x: xFor(yearStart), label: String(year), major: true })
+      const yearLabel = beijingTimestamp(year, 7)
+      if (yearLabel >= rawStart && yearLabel <= rawEnd) {
+        result.push({ x: xFor(yearLabel), label: String(year), major: true })
       }
-      for (const month of [4, 7, 10]) {
+      for (const month of [1, 4, 10]) {
         const minorStart = beijingTimestamp(year, month)
-        if (minorStart >= start && minorStart <= end) {
+        if (minorStart >= rawStart && minorStart <= rawEnd) {
           result.push({ x: xFor(minorStart), label: '', major: false })
         }
       }
     }
   }
-  if (spanDays < 300) addEdgeTicks(result, rawStart, rawEnd, true)
+  if (spanDays < 300) {
+    addEdgeTicks(result, rawStart, rawEnd, true)
+  } else if (!result.some((tick) => tick.major)) {
+    addEdgeTicks(result, rawStart, rawEnd, false)
+  }
   return result.sort((left, right) => left.x - right.x)
 })
 
@@ -217,8 +222,8 @@ const lanes = computed<TimelineLane[]>(() => {
         return { ...point, x, y: LANE_TOP + sublane * SUBLANE_GAP }
       })
       const height = Math.max(
-        64,
-        LANE_TOP + Math.max(lastXBySublane.length - 1, 0) * SUBLANE_GAP + 34,
+        58,
+        LANE_TOP + Math.max(lastXBySublane.length - 1, 0) * SUBLANE_GAP + 32,
       )
       return { category, points: positioned, height }
     })
@@ -342,6 +347,10 @@ async function loadTimeline(): Promise<void> {
   } finally {
     loading.value = false
   }
+  await nextTick()
+  if (timelineScroll.value) {
+    timelineScroll.value.scrollLeft = timelineScroll.value.scrollWidth
+  }
 }
 
 onMounted(loadTimeline)
@@ -448,7 +457,12 @@ onMounted(loadTimeline)
             <small>{{ lane.points.length }}</small>
           </div>
         </div>
-        <div class="timeline-scroll" tabindex="0" aria-label="政策时间轴，可横向滚动">
+        <div
+          ref="timelineScroll"
+          class="timeline-scroll"
+          tabindex="0"
+          aria-label="政策时间轴，可横向滚动"
+        >
           <div
             class="timeline-canvas"
             :style="{ width: `${chartWidth}px`, height: `${chartHeight}px` }"
