@@ -173,6 +173,10 @@ button:disabled { cursor: not-allowed; opacity: .62; }
   .sidebar, .menu-toggle span { transition: none; }
 }
 
+.push-roadmap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-top: 24px; padding: 18px; border: 1px solid #e1e7e2; border-radius: 14px; background: #f8faf8; }
+.push-roadmap h2 { margin: 4px 0 6px; color: #153c32; font: 700 20px/1.2 ui-serif, Georgia, "Songti SC", serif; }
+.push-roadmap p { margin: 0; color: #65736d; line-height: 1.6; }
+
 .analysis-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; }
 .analysis-bar button { color: #fff; background: #21604e; border-color: #21604e; font-weight: 700; }
 .analysis-bar button:disabled { opacity: .5; cursor: not-allowed; }

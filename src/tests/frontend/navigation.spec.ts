@@ -63,7 +63,7 @@ describe('权限导航', () => {
     render(App, { global: { plugins: [pinia, router] } })
 
     const navigation = screen.getByRole('navigation', { name: '主导航' })
-    for (const item of ['政策图谱', '政策数据库', '任务中心', '推送管理', '政策分析']) {
+    for (const item of ['政策图谱', '政策数据库', '政策分析', '任务中心']) {
       expect(within(navigation).getByRole('link', { name: item })).toBeInTheDocument()
     }
     const system = within(navigation).getByRole('button', { name: '系统管理' })

@@ -208,5 +208,14 @@ async function triggerManualTask(): Promise<void> {
         下一页
       </button>
     </nav>
+
+    <section class="push-roadmap" aria-labelledby="push-roadmap-title">
+      <div>
+        <span class="eyebrow">DELIVERY ROADMAP</span>
+        <h2 id="push-roadmap-title">推送管理</h2>
+        <p>按政策类别和发布部门配置邮件推送，相关能力规划中，后续在此统一管理。</p>
+      </div>
+      <span class="planning-badge">功能规划中</span>
+    </section>
   </section>
 </template>

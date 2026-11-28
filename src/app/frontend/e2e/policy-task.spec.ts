@@ -27,6 +27,7 @@ test('政策检索、纯文本详情、手工任务和任务详情主路径可�
   expect(await page.evaluate(() => 'e2eLeak' in window)).toBe(false)
 
   await page.getByRole('link', { name: /任务中心/ }).click()
+  await expect(page.getByRole('heading', { name: '推送管理' })).toBeVisible()
   await page.getByLabel('采集规则').selectOption('9')
   page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: '触发采集' }).click()

@@ -34,9 +34,8 @@ export const PAGE_NAVIGATION_ITEMS: readonly PageNavigationItem[] = [
 export const SIDEBAR_NAVIGATION: readonly NavigationEntry[] = [
   { code: 'policies', label: '政策图谱', path: '/graph' },
   { code: 'policies', label: '政策数据库', path: '/policies' },
-  { code: 'tasks', label: '任务中心', path: '/tasks' },
-  { code: 'push', label: '推送管理', path: '/push' },
   { code: 'analysis', label: '政策分析', path: '/analysis' },
+  { code: 'tasks', label: '任务中心', path: '/tasks' },
   {
     key: 'system',
     label: '系统管理',
