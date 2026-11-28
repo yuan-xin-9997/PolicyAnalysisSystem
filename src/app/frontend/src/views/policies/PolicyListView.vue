@@ -161,6 +161,12 @@ async function clearFilters(): Promise<void> {
   await syncRoute()
 }
 
+async function filterByCategory(categoryId: number): Promise<void> {
+  form.categoryId = String(categoryId)
+  form.page = 1
+  await syncRoute()
+}
+
 async function changePage(nextPage: number): Promise<void> {
   form.page = nextPage
   await syncRoute()
@@ -356,7 +362,17 @@ function sortButtonLabel(label: string, sortBy: PolicyQueryForm['sortBy']): stri
             </RouterLink>
           </td>
           <td>{{ policy.publisher }}</td>
-          <td>{{ policy.category.name }}</td>
+          <td>
+            <button
+              type="button"
+              class="category-filter-button"
+              :aria-label="`筛选类别：${policy.category.name}`"
+              :title="`筛选同类政策：${policy.category.name}`"
+              @click="filterByCategory(policy.category.id)"
+            >
+              {{ policy.category.name }}
+            </button>
+          </td>
           <td>{{ policy.occurred_on }}</td>
           <td>{{ formatBeijingTime(policy.published_at) }}</td>
           <td>{{ formatBeijingTime(policy.last_crawled_at) }}</td>

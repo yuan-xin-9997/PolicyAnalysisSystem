@@ -93,8 +93,15 @@ button { min-height: 38px; padding: 0 13px; border: 1px solid #cbd4cf; border-ra
 button:hover:not(:disabled) { border-color: #27614f; background: #f3f7f4; }
 button:disabled { cursor: not-allowed; opacity: .62; }
 .filter-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.filter-grid > .filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+.filter-grid > .filter-actions button { border-color: #21604e; color: #fff; background: #21604e; font-weight: 700; }
+.filter-grid > .filter-actions button[type="button"] { border-color: #40544b; background: #40544b; }
+.filter-grid > .filter-actions button:hover:not(:disabled) { border-color: #174b3d; background: #174b3d; }
 .filter-error { margin: -12px 0 20px; color: #a2392f; font-size: 13px; }
 .sort-hint { display: block; margin-top: 3px; color: #27614f; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.category-filter-button { min-height: 0; padding: 0; border: 0; color: #27614f; background: transparent; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.category-filter-button:hover:not(:disabled) { border: 0; color: #174b3d; background: transparent; }
+.category-filter-button:focus-visible { outline: 2px solid #d49a42; outline-offset: 3px; }
 .checkbox-line { display: inline-flex; align-items: center; gap: 8px; margin-right: 12px; font-weight: 500; }
 .checkbox-line input { width: auto; min-height: auto; }
 .inline-form { display: grid; gap: 8px; min-width: 180px; margin-top: 10px; }

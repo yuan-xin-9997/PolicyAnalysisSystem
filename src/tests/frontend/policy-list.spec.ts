@@ -172,6 +172,22 @@ describe('政策列表', () => {
     await waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/v1/policies?page=1&page_size=20&sort_by=published_at&sort_order=desc'))
   })
 
+  it('点击政策类别可快速筛选同类政策', async () => {
+    const fetchMock = successfulFetch()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { router } = await renderList('/policies')
+    expect(await screen.findByText('中共中央政治局召开会议')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '筛选类别：中央政治局会议' }))
+
+    await waitFor(() => expect(router.currentRoute.value.query.category_id).toBe('1'))
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toContain('category_id=1'),
+    )
+    expect(screen.getByLabelText('政策类别')).toHaveValue('1')
+  })
+
   it('筛选元数据失败时保留政策列表并显示独立错误', async () => {
     vi.stubGlobal(
       'fetch',
