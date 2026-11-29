@@ -82,6 +82,7 @@ curl -sS \
 ```json
 {
   "generated_at": "2026-11-28T15:00:00Z",
+  "keyword_config_version": "a1b2c3d4e5f60789",
   "model": {
     "name": "development-security-word",
     "version": 1,
@@ -95,7 +96,8 @@ curl -sS \
       "id": 1,
       "code": "politburo_meeting",
       "name": "中央政治局会议",
-      "policy_count": 54
+      "policy_count": 54,
+      "keyword_config_version": 3
     }
   ],
   "total": 54,
@@ -121,6 +123,7 @@ curl -sS \
         "code": "politburo_meeting",
         "name": "中央政治局会议"
       },
+      "keyword_config_version": 3,
       "sentiment": {
         "score": -100.0,
         "label": "安全",
@@ -153,13 +156,23 @@ curl -sS \
 
 该分数是透明的词频统计，不是大模型判断，也不代表政策价值判断。
 
+### 关键词配置版本
+
+响应包含两级版本：
+
+- 顶层 `keyword_config_version`：所有类别版本 + 系统默认词表 + 情绪模型版本的 SHA-256 短指纹。任意类别词表或默认词表变化时都会变化，适合作为“是否需要重新同步”的总体判断。
+- `categories[].keyword_config_version` 和每个 `items[].keyword_config_version`：该政策类别的单调递增版本，保存或恢复默认词表时递增，便于只重拉发生变化的类别。
+
+外部系统应保存上次同步的顶层版本；若顶层版本变化，再比较各类别的版本，只重新拉取变化的类别即可。不要仅依赖 `model.description` 判断关键词变化。
+
 ## 3. 外部系统接入建议
 
 1. 启动时用 `client_credentials` 获取令牌，缓存到过期前；
 2. 首次全量同步：`page=1&page_size=500`，按 `has_more` 翻页，直到 `has_more=false`；
 3. 后续增量同步：记录上次同步成功的 `generated_at`，下次使用 `updated_since=<上次时间>`；
-4. 使用 `category_id` 可按类别订阅，`categories` 提供类别 ID 与数量；
-5. `occurred_on` 是业务发生日期；`published_at`、`updated_at` 是 UTC 时间，展示时转换为北京时间（UTC+8）。
+4. 使用 `category_id` 可按类别订阅；`categories` 提供类别 ID、数量与类别版本；
+5. 保存上次的顶层 `keyword_config_version`，发生变化时按类别版本做定向重拉；
+6. `occurred_on` 是业务发生日期；`published_at`、`updated_at` 是 UTC 时间，展示时转换为北京时间（UTC+8）。
 
 ## 4. 错误
 

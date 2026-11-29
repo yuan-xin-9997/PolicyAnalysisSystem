@@ -210,7 +210,7 @@ def test_default_first_startup_migrates_to_head_and_supports_long_chinese_search
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0010"
+            assert database.execute(select_version()).scalar_one() == "0011"
 
     assert database_path.is_file()
     assert not unrelated_database.exists()
@@ -397,7 +397,7 @@ def test_runtime_migration_serializes_concurrent_upgrades_of_same_database(tmp_p
     engine = build_engine(database_path)
     try:
         with engine.connect() as connection:
-            assert connection.execute(select_version()).scalar_one() == "0010"
+            assert connection.execute(select_version()).scalar_one() == "0011"
     finally:
         engine.dispose()
 
@@ -454,7 +454,7 @@ def test_default_startup_upgrades_existing_0002_and_rebuilds_policy_fts(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0010"
+            assert database.execute(select_version()).scalar_one() == "0011"
 
 
 def test_default_startup_stops_on_sanitized_migration_failure(
@@ -691,15 +691,26 @@ def _insert_existing_policy_without_fts(sessions) -> int:
             allowed_domains_json='["news.cn"]',
             is_active=True,
         )
-        category = PolicyCategory(code="existing-meeting", name="会议", is_active=True)
-        database.add_all([source, category])
+        database.add(source)
         database.flush()
         content = "存量政策检索需要迁移后重建索引。"
         # The database is intentionally at revision 0002 here; raw SQL keeps the
         # fixture compatible with that legacy schema while the ORM model tracks
-        # the current (0009) columns.
+        # the current (0011) columns.
         from sqlalchemy import text
 
+        category_id = int(
+            database.execute(
+                text(
+                    """
+                    INSERT INTO policy_categories (code, name, description, is_active)
+                    VALUES (:code, :name, NULL, 1)
+                    RETURNING id
+                    """
+                ),
+                {"code": "existing-meeting", "name": "会议"},
+            ).scalar_one()
+        )
         database.execute(
             text(
                 """
@@ -716,7 +727,7 @@ def _insert_existing_policy_without_fts(sessions) -> int:
             ),
             {
                 "source_id": source.id,
-                "category_id": category.id,
+                "category_id": category_id,
                 "title": "存量政策检索验证",
                 "canonical_url": "https://www.news.cn/politics/existing.html",
                 "publisher": "新华社",

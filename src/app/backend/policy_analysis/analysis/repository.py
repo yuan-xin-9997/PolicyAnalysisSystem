@@ -145,12 +145,18 @@ class AnalysisRepository:
                     PolicyCategory.id,
                     PolicyCategory.code,
                     PolicyCategory.name,
+                    PolicyCategory.sentiment_keyword_version,
                     func.count(Policy.id),
                 )
                 .join(Policy, Policy.category_id == PolicyCategory.id)
                 .where(Policy.merged_into_policy_id.is_(None))
                 .where(PolicyCategory.is_active.is_(True))
-                .group_by(PolicyCategory.id, PolicyCategory.code, PolicyCategory.name)
+                .group_by(
+                    PolicyCategory.id,
+                    PolicyCategory.code,
+                    PolicyCategory.name,
+                    PolicyCategory.sentiment_keyword_version,
+                )
                 .order_by(PolicyCategory.id)
             ).all()
             return [
@@ -158,7 +164,8 @@ class AnalysisRepository:
                     "id": row[0],
                     "code": row[1],
                     "name": row[2],
-                    "policy_count": row[3],
+                    "keyword_config_version": row[3],
+                    "policy_count": row[4],
                 }
                 for row in rows
             ]
@@ -172,6 +179,7 @@ class AnalysisRepository:
                     PolicyCategory.id,
                     PolicyCategory.code,
                     PolicyCategory.name,
+                    PolicyCategory.sentiment_keyword_version,
                     func.count(Policy.id),
                 )
                 .outerjoin(
@@ -182,7 +190,12 @@ class AnalysisRepository:
                     ),
                 )
                 .where(PolicyCategory.is_active.is_(True))
-                .group_by(PolicyCategory.id, PolicyCategory.code, PolicyCategory.name)
+                .group_by(
+                    PolicyCategory.id,
+                    PolicyCategory.code,
+                    PolicyCategory.name,
+                    PolicyCategory.sentiment_keyword_version,
+                )
                 .order_by(PolicyCategory.id)
             ).all()
             return [
@@ -190,7 +203,8 @@ class AnalysisRepository:
                     "id": row[0],
                     "code": row[1],
                     "name": row[2],
-                    "policy_count": row[3],
+                    "keyword_config_version": row[3],
+                    "policy_count": row[4],
                 }
                 for row in rows
             ]
@@ -231,6 +245,11 @@ class AnalysisRepository:
                 row.security_keywords_json = payload_security
                 row.updated_at = now
                 row.updated_by = updated_by
+            session.execute(
+                update(PolicyCategory)
+                .where(PolicyCategory.id == category_id)
+                .values(sentiment_keyword_version=PolicyCategory.sentiment_keyword_version + 1)
+            )
 
     def delete_sentiment_keyword_setting(self, category_id: int) -> None:
         with self._sessions.begin() as session:
@@ -239,6 +258,11 @@ class AnalysisRepository:
             )
             if row is not None:
                 session.delete(row)
+                session.execute(
+                    update(PolicyCategory)
+                    .where(PolicyCategory.id == category_id)
+                    .values(sentiment_keyword_version=PolicyCategory.sentiment_keyword_version + 1)
+                )
 
     def sentiment_feed(
         self,

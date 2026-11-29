@@ -240,6 +240,7 @@ function analysisSentimentKeywords(): object {
         code: 'politburo_meeting',
         name: '中央政治局会议',
         policy_count: 3,
+        keyword_config_version: 0,
         is_customized: false,
         development_keywords: ['发展', '经济', '市场', '资本'],
         security_keywords: ['安全', '风险', '防汛'],
@@ -250,6 +251,7 @@ function analysisSentimentKeywords(): object {
         code: 'state_council_executive_meeting',
         name: '国务院常务会议',
         policy_count: 2,
+        keyword_config_version: 0,
         is_customized: false,
         development_keywords: ['发展', '经济', '市场', '资本'],
         security_keywords: ['安全', '风险', '防汛'],
@@ -262,10 +264,10 @@ function analysisSentimentKeywords(): object {
 function analysisSentiment(): object {
   return {
     categories: [
-      { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3 },
-      { id: 4, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 2 },
+      { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3, keyword_config_version: 0 },
+      { id: 4, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 2, keyword_config_version: 0 },
     ],
-    category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3 },
+    category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 3, keyword_config_version: 0 },
     items: [
       {
         policy_id: 26,

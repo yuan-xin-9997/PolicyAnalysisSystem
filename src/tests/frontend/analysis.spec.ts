@@ -37,10 +37,10 @@ const relations = {
 
 const sentiment = {
   categories: [
-    { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2 },
-    { id: 2, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 1 },
+    { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2, keyword_config_version: 0 },
+    { id: 2, code: 'state_council_executive_meeting', name: '国务院常务会议', policy_count: 1, keyword_config_version: 0 },
   ],
-  category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2 },
+  category: { id: 1, code: 'politburo_meeting', name: '中央政治局会议', policy_count: 2, keyword_config_version: 0 },
   items: [
     {
       policy_id: 26,
@@ -81,6 +81,7 @@ const sentimentKeywords = {
       code: 'politburo_meeting',
       name: '中央政治局会议',
       policy_count: 2,
+      keyword_config_version: 0,
       is_customized: false,
       development_keywords: ['发展', '经济', '市场'],
       security_keywords: ['安全', '风险', '防汛'],
@@ -91,6 +92,7 @@ const sentimentKeywords = {
       code: 'state_council_executive_meeting',
       name: '国务院常务会议',
       policy_count: 1,
+      keyword_config_version: 0,
       is_customized: false,
       development_keywords: ['发展', '经济', '市场'],
       security_keywords: ['安全', '风险', '防汛'],

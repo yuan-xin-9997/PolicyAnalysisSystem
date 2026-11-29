@@ -218,6 +218,7 @@ export interface SentimentCategory {
   code: string
   name: string
   policy_count: number
+  keyword_config_version: number
 }
 
 export interface SentimentTerm {
@@ -248,6 +249,7 @@ export interface SentimentKeywordCategory {
   code: string
   name: string
   policy_count: number
+  keyword_config_version: number
   is_customized: boolean
   development_keywords: string[]
   security_keywords: string[]

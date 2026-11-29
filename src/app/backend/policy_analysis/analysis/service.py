@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -114,8 +115,14 @@ class AnalysisService:
             updated_by=updated_by,
             now=self._now(),
         )
+        refreshed = next(
+            (row for row in self.repository.all_policy_categories() if int(row["id"]) == category_id),
+            None,
+        )
+        if refreshed is None:  # pragma: no cover - category cannot disappear mid-request
+            raise APIError(status_code=404, code="POLICY_CATEGORY_NOT_FOUND", message="政策类别不存在。")
         settings = self.repository.sentiment_keyword_settings()
-        return self._keyword_category(category, settings.get(category_id))
+        return self._keyword_category(refreshed, settings.get(category_id))
 
     def reset_sentiment_keyword_settings(self, category_id: int) -> SentimentKeywordCategory:
         category = next(
@@ -125,7 +132,13 @@ class AnalysisService:
         if category is None:
             raise APIError(status_code=404, code="POLICY_CATEGORY_NOT_FOUND", message="政策类别不存在。")
         self.repository.delete_sentiment_keyword_setting(category_id)
-        return self._keyword_category(category, None)
+        refreshed = next(
+            (row for row in self.repository.all_policy_categories() if int(row["id"]) == category_id),
+            None,
+        )
+        if refreshed is None:  # pragma: no cover - category cannot disappear mid-request
+            raise APIError(status_code=404, code="POLICY_CATEGORY_NOT_FOUND", message="政策类别不存在。")
+        return self._keyword_category(refreshed, None)
 
     def _keyword_category(self, row, setting) -> SentimentKeywordCategory:
         if setting is None:
@@ -141,6 +154,7 @@ class AnalysisService:
             code=str(row["code"]),
             name=str(row["name"]),
             policy_count=int(row["policy_count"]),
+            keyword_config_version=int(row["keyword_config_version"]),
             is_customized=setting is not None,
             development_keywords=development,
             security_keywords=security,
@@ -214,6 +228,7 @@ class AnalysisService:
                     updated_at=policy.updated_at,
                     source=SentimentSourceRef(id=source.id, code=source.code, name=source.name),
                     category=SentimentCategoryRef(id=category.id, code=category.code, name=category.name),
+                    keyword_config_version=category.sentiment_keyword_version,
                     sentiment=PolicySentimentDetail(
                         score=result.score,
                         label=result.label,
@@ -236,11 +251,13 @@ class AnalysisService:
                 code=str(row["code"]),
                 name=str(row["name"]),
                 policy_count=int(row["policy_count"]),
+                keyword_config_version=int(row["keyword_config_version"]),
             )
             for row in self.repository.sentiment_categories()
         ]
         return PolicySentimentFeed(
             generated_at=self._now(),
+            keyword_config_version=_keyword_config_version(categories),
             model=SentimentModelInfo(
                 name=MODEL_NAME,
                 version=MODEL_VERSION,
@@ -264,6 +281,7 @@ class AnalysisService:
                 code=str(row["code"]),
                 name=str(row["name"]),
                 policy_count=int(row["policy_count"]),
+                keyword_config_version=int(row["keyword_config_version"]),
             )
             for row in self.repository.sentiment_categories()
         ]
@@ -396,6 +414,19 @@ class AnalysisService:
     def _require_task(self, task_id: int) -> None:
         if self.repository.get(task_id) is None:
             raise APIError(status_code=404, code="ANALYSIS_TASK_NOT_FOUND", message="分析任务不存在。")
+
+
+def _keyword_config_version(categories: list[SentimentCategory]) -> str:
+    payload = {
+        "model_version": MODEL_VERSION,
+        "defaults": {
+            "development": list(DEVELOPMENT_KEYWORDS),
+            "security": list(SECURITY_KEYWORDS),
+        },
+        "categories": [[category.id, category.keyword_config_version] for category in categories],
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()[:16]
 
 
 def _normalize_keywords(values: list[str]) -> list[str]:

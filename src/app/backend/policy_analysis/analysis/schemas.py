@@ -99,6 +99,7 @@ class SentimentCategory(StrictModel):
     code: str
     name: str
     policy_count: int = Field(ge=0)
+    keyword_config_version: int = Field(ge=0)
 
 
 class SentimentTerm(StrictModel):
@@ -165,6 +166,7 @@ class SentimentKeywordCategory(StrictModel):
     code: str
     name: str
     policy_count: int = Field(ge=0)
+    keyword_config_version: int = Field(ge=0)
     is_customized: bool
     development_keywords: list[str]
     security_keywords: list[str]
@@ -211,6 +213,7 @@ class PolicySentimentFeedItem(StrictModel):
     updated_at: datetime
     source: SentimentSourceRef
     category: SentimentCategoryRef
+    keyword_config_version: int = Field(ge=0)
     sentiment: PolicySentimentDetail
 
 
@@ -218,6 +221,7 @@ class PolicySentimentFeed(StrictModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     generated_at: datetime
+    keyword_config_version: str
     model: SentimentModelInfo
     categories: list[SentimentCategory]
     total: int = Field(ge=0)

@@ -388,8 +388,8 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
       >
         <summary>配置「{{ selectedKeywordCategory.name }}」的情绪关键词</summary>
         <p class="keyword-source">
-          当前使用：{{ selectedKeywordCategory.is_customized ? '类别自定义关键词' : '系统默认关键词' }}。
-          多个关键词用换行、空格或逗号分隔。
+          当前使用：{{ selectedKeywordCategory.is_customized ? '类别自定义关键词' : '系统默认关键词' }}；
+          配置版本：v{{ selectedKeywordCategory.keyword_config_version }}。多个关键词用换行、空格或逗号分隔。
         </p>
         <div class="keyword-grid">
           <label>

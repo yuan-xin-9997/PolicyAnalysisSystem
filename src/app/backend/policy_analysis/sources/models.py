@@ -33,6 +33,12 @@ class PolicyCategory(Base):
         server_default=text("1"),
         nullable=False,
     )
+    sentiment_keyword_version: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default=text("0"),
+        nullable=False,
+    )
 
 
 class Source(Base):

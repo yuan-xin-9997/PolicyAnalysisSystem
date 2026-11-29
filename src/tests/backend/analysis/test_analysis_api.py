@@ -245,6 +245,7 @@ def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
     assert response.status_code == 200
     body = response.json()
     assert body["model"]["name"] == "development-security-word"
+    assert body["keyword_config_version"]
     assert body["model"]["version"] == 1
     assert body["model"]["threshold"] == 15.0
     assert body["total"] == 1
@@ -260,6 +261,7 @@ def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
     assert item["published_at"].startswith("2026-08-01T00:00:00")
     assert item["source"]["code"] == "xinhua"
     assert item["category"]["code"] == "ai"
+    assert item["keyword_config_version"] == 0
     assert item["sentiment"]["label"] == "发展"
     assert item["sentiment"]["score"] > 0
     assert item["sentiment"]["development_terms"]
@@ -293,6 +295,9 @@ def test_sentiment_keywords_can_be_customized_per_category(
     category = body["categories"][0]
     assert category["code"] == "ai"
     assert category["is_customized"] is False
+    assert category["keyword_config_version"] == 0
+    baseline_feed = admin_client.get("/api/v1/analysis/policy-sentiment")
+    baseline_version = baseline_feed.json()["keyword_config_version"]
 
     updated = admin_client.put(
         f"/api/v1/analysis/sentiment-keywords/{category['id']}",
@@ -304,6 +309,7 @@ def test_sentiment_keywords_can_be_customized_per_category(
     )
     assert updated.status_code == 200
     assert updated.json()["is_customized"] is True
+    assert updated.json()["keyword_config_version"] == 1
     assert updated.json()["security_keywords"] == ["人工智能"]
 
     chart = admin_client.get(
@@ -324,6 +330,8 @@ def test_sentiment_keywords_can_be_customized_per_category(
     assert feed.status_code == 200
     feed_item = feed.json()["items"][0]
     assert feed_item["sentiment"]["keyword_source"] == "category"
+    assert feed_item["keyword_config_version"] == 1
+    assert feed.json()["keyword_config_version"] != baseline_version
     assert feed_item["sentiment"]["label"] == "安全"
 
     reset = admin_client.delete(
@@ -332,6 +340,7 @@ def test_sentiment_keywords_can_be_customized_per_category(
     )
     assert reset.status_code == 200
     assert reset.json()["is_customized"] is False
+    assert reset.json()["keyword_config_version"] == 2
     assert reset.json()["development_keywords"] == body["defaults"]["development_keywords"]
 
     rejected = admin_client.put(
