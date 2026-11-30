@@ -66,6 +66,15 @@ def test_custom_keywords_override_defaults_for_one_category() -> None:
     assert result.development_terms[0].term == "人工智能"
 
 
+def test_default_lexicon_keeps_the_area_economy_phrase() -> None:
+    result = analyze_sentiment("", "经济大省挑大梁，勇挑大梁。")
+
+    assert result.label == SENTIMENT_DEVELOPMENT
+    assert {term.term for term in result.development_terms} >= {"挑大梁", "经济"}
+    assert result.development_terms[0].term == "挑大梁"
+    assert result.development_terms[0].count == 2
+
+
 def test_default_lexicon_distinguishes_growth_from_risk_language() -> None:
     growth = analyze_sentiment("", "稳定预期，扩大内需。")
     risk = analyze_sentiment("", "守住不发生系统性风险底线，严防风险外溢。")

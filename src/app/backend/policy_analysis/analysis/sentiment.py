@@ -62,6 +62,7 @@ DEVELOPMENT_KEYWORDS: tuple[str, ...] = (
     "高水平开放",
     "专精特新",
     "止跌回稳",
+    "挑大梁",
 )
 
 SECURITY_KEYWORDS: tuple[str, ...] = (
@@ -115,7 +116,7 @@ SENTIMENT_DEVELOPMENT = "发展"
 SENTIMENT_SECURITY = "安全"
 SENTIMENT_BALANCED = "均衡"
 MODEL_NAME = "development-security-word"
-MODEL_VERSION = 2
+MODEL_VERSION = 3
 MODEL_DESCRIPTION = (
     "按政策标题与正文统计发展类和安全类词频；默认词表优先匹配较长短语，同一处文字只计一次，"
     "得分=(发展词-安全词)/(发展词+安全词)×100；正值偏向发展，负值偏向安全，±15 以内为均衡。"
