@@ -165,6 +165,8 @@ async with httpx.AsyncClient(auth=provider) as http:
 | `get_analysis_words` | task_id、top、sort_by | 只读，analysis:read |
 | `get_analysis_relations` | task_id、top | 只读，analysis:read |
 | `get_comparison_report` | task_id | 只读，analysis:read |
+| `compare_meeting_wording` | policy_id、comparison，均可省略 | 只读，analysis:read |
+| `list_policy_nodes` | category_code/category_id、occurred_from/to、page 等 | 只读，policies:read |
 
 工具写入必须传 `confirm:true` 及幂等键。客户端应先向业务用户确认修改内容，不能把工具属性当作权限控制。只读工具标记 readOnly；写工具依据规则/采集副作用声明 destructive/openWorld；写工具通过必填幂等键声明 idempotent。业务错误返回 `isError:true`，不能因 MCP HTTP 200 就判断业务成功。
 
@@ -192,7 +194,7 @@ POLICY_ANALYSIS_AI__MAX_BODY_BYTES=262144
 4. 将旧环境保留为 `.venv-before-<构建号>`，将 `.venv` 链接切换到预备环境，`scripts/deployment.py migrate` 使用线上数据库配置运行 Alembic。网页增量不改数据库，最新版本仍为 `0008`。停服阶段不再执行 pip/npm 安装或前端构建，只更新、切换、迁移、启动；预计为秒级短暂停服，仍可能产生短暂 502，不能承诺无停机。
 5. `systemctl start policy-analysis`，检查 systemd 和 ready；Jenkins 成功后置步骤自动执行 `scripts/verify_ai_access.py --from-password-file`，读取线上受保护密码文件中的管理员，临时签发独立凭据并完成真实远程 MCP 验收，最后撤销凭据。验收失败会使构建失败。不要在 Jenkins 日志中展开凭据。
 
-验收脚本从 `AI_VERIFY_BASE_URL`、`AI_VERIFY_USERNAME`、`AI_VERIFY_PASSWORD` 环境变量读取信息，运行 `python scripts/verify_ai_access.py`。会临时创建凭据、查询已有政策、创建一条无外部网络副作用的词频任务、确认完成并读取非空结果，最后撤销凭据；保留分析任务作为审计证据。测试数据为空时明确失败，不伪造通过。脚本实测 OAuth 自动发现、协议初始化、21 个工具发现、查询、写入、重试及权限拒绝。
+验收脚本从 `AI_VERIFY_BASE_URL`、`AI_VERIFY_USERNAME`、`AI_VERIFY_PASSWORD` 环境变量读取信息，运行 `python scripts/verify_ai_access.py`。会临时创建凭据、查询已有政策、创建一条无外部网络副作用的词频任务、确认完成并读取非空结果，最后撤销凭据；保留分析任务作为审计证据。测试数据为空时明确失败，不伪造通过。脚本检验 OAuth 自动发现、协议初始化、工具发现、查询、写入、重试及权限拒绝。
 
 回滚：先确认无活动任务、备份当前数据并停服，恢复上一提交代码及其依赖。新增表对旧代码无影响，通常保留数据库即可。若必须回退数据库，使用新代码环境执行 `alembic downgrade 0007`（同样注入线上数据库路径）；这会删除 AI 凭据、令牌、幂等和审计表，但不删除政策/业务任务。或在停服状态恢复备份 SQLite（同时移除对应 WAL/SHM，仅针对已确认的数据库文件）。恢复原配置及 service.env，回到旧代码时必须移除配置文件新增的 `ai` 节及 `POLICY_ANALYSIS_AI__*` 环境变量，因为旧版配置禁止未知字段；然后启服务并验证网页登录、政策检索和任务中心。整库恢复会丢弃备份后写入，优先采用保留新增表的代码回滚。
 

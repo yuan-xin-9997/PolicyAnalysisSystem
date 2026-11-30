@@ -1,5 +1,41 @@
 # policy-analysis Specification
 
+### Requirement: 政策节点作为离散标的
+
+系统 SHALL 把每个可见政策暴露为按发生时间排序的事件节点，并 SHALL 提供只读外部接口 `GET /api/v1/policies/nodes`。响应 SHALL 包含每个节点的发生时间、政策标题和原文链接，且 SHALL 用机器可读字段声明这是事件驱动的离散标的：不存在按日或按周的连续观测，节点之间不得补 0 或前值。
+
+#### Scenario: 订阅中央全会节点
+
+- **WHEN** 外部系统使用具有 `policies:read` 的凭据按 `category_code=central_committee_plenum` 查询
+- **THEN** 系统按发生时间返回十六大以来历次中央全会公报节点，每个节点包含 `occurred_on`、`title` 和 `canonical_url`
+- **AND** 响应声明 `series.kind=discrete_event`、`series.regular=false`、`series.frequency=irregular`，并给出节点间隔
+
+#### Scenario: 非事件日期
+
+- **WHEN** 外部系统查看两个节点之间的日期
+- **THEN** 系统不返回该日期的观测记录，也不生成零值或沿用前值的记录
+
+#### Scenario: 节点接口权限
+
+- **WHEN** 凭据缺少 `policies:read` scope 或所属用户没有政策数据库页面权限
+- **THEN** 系统拒绝请求且不返回政策数据
+
+### Requirement: 政策情绪词表和经济会议措辞
+
+系统 SHALL 对默认情绪词表使用长词优先的非重叠匹配。同一类别的管理员自定义词表 SHALL 沿用原计数方式，外部情绪接口 SHALL 通过模型版本标识全局计分口径更新。
+
+#### Scenario: 对照政治局经济议程
+
+- **WHEN** 用户选择一场中央政治局经济会议和同比或较上次基准
+- **THEN** 系统分别选取上年同月或按发生日期在先的上一场经济会议，标出一般观察时点之外的会议
+- **AND** 系统用相同主题词表统计两期经济议程正文，展示匹配次数、每千汉字次数及差值，提供两期原文来源
+- **AND** 同一议题可配对时显示两期原句并标出差异，基准或经济议程正文缺失时显示资料状态
+
+#### Scenario: 政策分析权限
+
+- **WHEN** 具有政策分析权限的用户通过页面、API 或 MCP 发起对照
+- **THEN** 系统只读返回同一份对照结果和基准信息，不创建分析任务
+
 ## Purpose
 为已入库政策提供可追溯的分词统计和文本特征比较，辅助阅读与检索。
 ## Requirements

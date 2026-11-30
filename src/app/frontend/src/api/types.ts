@@ -146,7 +146,12 @@ export interface CollectionRule {
   include_keywords: string[]
   exclude_keywords: string[]
   history_years: number
-  discovery: { rss_urls: string[]; channel_urls: string[] }
+  discovery: {
+    rss_urls: string[]
+    channel_urls: string[]
+    channel_fetch_mode?: 'auto' | 'http' | 'browser'
+    seed_only?: boolean
+  }
   is_active: boolean
   trigger_mode: 'manual' | 'schedule'
   cron_expression: string | null
@@ -266,6 +271,48 @@ export interface PolicySentimentResult {
   category: SentimentCategory | null
   items: PolicySentimentPoint[]
   total: number
+}
+
+export type MeetingBaseline = 'year_over_year' | 'previous'
+
+export interface EconomicMeeting {
+  policy_id: number
+  title: string
+  canonical_url: string
+  occurred_on: string
+  slot: 'regular' | 'extra'
+  han_chars: number
+}
+
+export interface WordingFrequency {
+  count: number
+  per_thousand: number
+}
+
+interface WordingChange {
+  current: WordingFrequency
+  baseline: WordingFrequency
+  delta_per_thousand: number
+}
+
+interface WordingQuotePart {
+  text: string
+  changed: boolean
+}
+
+export interface MeetingWordingResult {
+  lexicon_version: number
+  comparison: MeetingBaseline
+  status: 'ready' | 'no_meetings' | 'missing_baseline' | 'insufficient_text'
+  meetings: EconomicMeeting[]
+  current: EconomicMeeting | null
+  baseline: EconomicMeeting | null
+  topics: (WordingChange & {
+    key: string
+    name: string
+    terms: (WordingChange & { term: string })[]
+    evidence: { subject: string; current: WordingQuotePart[]; baseline: WordingQuotePart[] } | null
+  })[]
 }
 
 export interface AnalysisTaskLogItem {

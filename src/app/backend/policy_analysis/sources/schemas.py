@@ -46,6 +46,9 @@ class DiscoveryConfig(StrictModel):
     rss_urls: list[ValidatedHttpUrlText] = Field(default_factory=list, max_length=32)
     channel_urls: list[ValidatedHttpUrlText] = Field(default_factory=list, max_length=32)
     channel_fetch_mode: Literal["auto", "http", "browser"] = "auto"
+    # Archive inventories (for example plenary-session communiqués) are
+    # collected only from their verified seed list and create no new links.
+    seed_only: bool = False
 
     @field_validator("rss_urls", "channel_urls")
     @classmethod
@@ -54,7 +57,7 @@ class DiscoveryConfig(StrictModel):
 
     @model_validator(mode="after")
     def require_an_entry(self) -> DiscoveryConfig:
-        if not self.rss_urls and not self.channel_urls:
+        if not self.rss_urls and not self.channel_urls and not self.seed_only:
             raise ValueError("至少配置一个 RSS 或栏目入口")
         if len(self.rss_urls) + len(self.channel_urls) > 48:
             raise ValueError("发现入口数量超过上限")

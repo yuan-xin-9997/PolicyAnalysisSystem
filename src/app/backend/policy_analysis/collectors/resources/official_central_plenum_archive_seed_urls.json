@@ -1,0 +1,74 @@
+[
+  {
+    "url": "https://www.ccphistory.org.cn/shds/zggcddslcqgdbdh/content/c9fc56f6-dd35-4e7e-85f2-a94758de96a1.html",
+    "expected_title": "中国共产党第十六届中央委员会第一次全体会议公报",
+    "expected_published_date": "2002-11-15",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.jjckb.cn/wzpd/2007-10/23/content_70963.htm",
+    "expected_title": "中国共产党第十七届中央委员会第一次全体会议公报",
+    "expected_published_date": "2007-10-22",
+    "is_verified": true
+  },
+  {
+    "url": "https://kp.china-embassy.gov.cn/zgxw/zgzxxw/200810/t20081020_1347321.htm",
+    "expected_title": "中国共产党第十七届中央委员会第三次全体会议公报",
+    "expected_published_date": "2008-10-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.moe.gov.cn/jyb_xwfb/s6052/moe_838/201010/t20101019_109675.html",
+    "expected_title": "中国共产党第十七届中央委员会第五次全体会议公报",
+    "expected_published_date": "2010-10-18",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.moe.gov.cn/jyb_xwfb/s6052/moe_838/201110/t20111021_125789.html",
+    "expected_title": "中国共产党第十七届中央委员会第六次全体会议公报",
+    "expected_published_date": "2011-10-18",
+    "is_verified": true
+  },
+  {
+    "url": "https://news.12371.cn/2012/11/04/ARTI1352023731116980.shtml",
+    "expected_title": "中国共产党第十七届中央委员会第七次全体会议公报",
+    "expected_published_date": "2012-11-04",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.12371.cn/2012/11/15/ARTI1352956504447204.shtml",
+    "expected_title": "中国共产党第十八届中央委员会第一次全体会议公报",
+    "expected_published_date": "2012-11-15",
+    "is_verified": true
+  },
+  {
+    "url": "https://fuwu.12371.cn/2013/03/01/ARTI1362100753028410.shtml",
+    "expected_title": "中国共产党第十八届中央委员会第二次全体会议公报",
+    "expected_published_date": "2013-02-28",
+    "is_verified": true
+  },
+  {
+    "url": "https://news.12371.cn/2013/11/12/ARTI1384256994216543.shtml",
+    "expected_title": "中国共产党第十八届中央委员会第三次全体会议公报",
+    "expected_published_date": "2013-11-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://news.12371.cn/2015/10/29/ARTI1446118588896178.shtml",
+    "expected_title": "中国共产党第十八届中央委员会第五次全体会议公报",
+    "expected_published_date": "2015-10-29",
+    "is_verified": true
+  },
+  {
+    "url": "https://news.12371.cn/2016/10/27/ARTI1477566918346559.shtml",
+    "expected_title": "中国共产党第十八届中央委员会第六次全体会议公报",
+    "expected_published_date": "2016-10-27",
+    "is_verified": true
+  },
+  {
+    "url": "https://www.news.cn/politics/20261029/1ed1fdb0c2c9490385fbc74a9989f5cc/c.html",
+    "expected_title": "中国共产党第二十届中央委员会第五次全体会议公报",
+    "expected_published_date": "2026-10-29",
+    "is_verified": true
+  }
+]

@@ -17,7 +17,8 @@ def test_management_info_and_paginated_metadata(admin_client):
     info = admin_client.get("/api/v1/ai-access")
     assert info.status_code == 200
     assert info.json()["mcp_url"].endswith("/mcp/")
-    assert len(info.json()["tools"]) == 21
+    assert len(info.json()["tools"]) == 23
+    assert {"compare_meeting_wording", "list_policy_nodes"} <= {tool["name"] for tool in info.json()["tools"]}
     assert {"code", "label", "description"} <= info.json()["scopes"][0].keys()
     created = admin_client.post(
         "/api/v1/credentials", headers=admin_client.csrf_headers, json=payload(["policies:read"])

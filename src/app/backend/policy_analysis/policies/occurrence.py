@@ -10,6 +10,7 @@ normalized identity used to merge those records within one policy category.
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -50,6 +51,12 @@ _MEETING_MARKERS = ("会议", "全会")
 _MEETING_DATE = re.compile(
     r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日"
     r"\s*(?:上午|下午|晚上|当天)?\s*(?:召开|主持召开|举行|举办|主持)"
+)
+# Multi-day meetings state a range ("于10月24日至27日在北京举行"); the closing
+# day is the event day that carries the communiqué.
+_MEETING_DATE_RANGE = re.compile(
+    r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日至(?:(\d{1,2})月)?(\d{1,2})日"
+    r"[^。；\n]{0,12}?(?:召开|主持召开|举行|举办|主持)"
 )
 _DATELINE = re.compile(r"新华社[^\d，。；\s]{0,16}\s*(\d{1,2})月(\d{1,2})日电")
 _CHINESE_DATE = re.compile(r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日")
@@ -130,11 +137,17 @@ def derive_occurred_on(
 
     published = published_at.astimezone(BEIJING)
     published_date = published.date()
-    lead = (content or "")[:600]
+    lead = unicodedata.normalize("NFKC", (content or "")[:600])
     cleaned_title = clean_title(title)
     is_meeting = any(marker in cleaned_title for marker in _MEETING_MARKERS)
 
     if is_meeting:
+        match = _MEETING_DATE_RANGE.search(lead)
+        if match is not None:
+            year, month, _start_day, end_month, end_day = match.groups()
+            resolved = _resolve_date((year, end_month or month, end_day), published_date)
+            if resolved is not None:
+                return resolved
         match = _MEETING_DATE.search(lead)
         if match is not None:
             resolved = _resolve_date(match.groups(), published_date)

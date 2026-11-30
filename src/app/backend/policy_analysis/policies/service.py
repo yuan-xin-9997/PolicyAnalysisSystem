@@ -21,6 +21,12 @@ from policy_analysis.policies.schemas import (
     PolicyDetail,
     PolicyFilterOptions,
     PolicyListItem,
+    PolicyNodeCategory,
+    PolicyNodeFeed,
+    PolicyNodeGapSummary,
+    PolicyNodeItem,
+    PolicyNodeSeries,
+    PolicyNodeSource,
     PolicyPage,
     PolicyQuery,
     PolicyReferenceRead,
@@ -352,6 +358,121 @@ class PolicyService:
                 categories=[_reference_to_read(category) for category in categories],
                 sources=[_reference_to_read(source) for source in sources],
             )
+
+    def policy_nodes(
+        self,
+        *,
+        category_id: int | None,
+        category_code: str | None,
+        occurred_from: date | None,
+        occurred_to: date | None,
+        updated_since: datetime | None,
+        page: int,
+        page_size: int,
+        order: str,
+    ) -> PolicyNodeFeed:
+        """Return policy events as discrete, irregularly spaced observations."""
+
+        if category_id is not None and category_code is not None:
+            raise APIError(
+                status_code=400,
+                code="INVALID_CATEGORY_FILTER",
+                message="category_id 与 category_code 只能提供一个。",
+            )
+        if occurred_from is not None and occurred_to is not None and occurred_from > occurred_to:
+            raise APIError(
+                status_code=400,
+                code="INVALID_DATE_RANGE",
+                message="occurred_from 不能晚于 occurred_to。",
+            )
+        normalized_updated_since = updated_since
+        if normalized_updated_since is not None and normalized_updated_since.tzinfo is None:
+            normalized_updated_since = normalized_updated_since.replace(tzinfo=UTC)
+        with self._sessions() as session:
+            repository = PolicyRepository(session)
+            categories = [
+                PolicyNodeCategory(
+                    id=int(row["id"]),
+                    code=str(row["code"]),
+                    name=str(row["name"]),
+                    node_count=int(row["node_count"]),
+                )
+                for row in repository.node_categories()
+            ]
+            selected = None
+            if category_id is not None:
+                selected = next((category for category in categories if category.id == category_id), None)
+            elif category_code is not None:
+                selected = next((category for category in categories if category.code == category_code), None)
+            if (category_id is not None or category_code is not None) and selected is None:
+                raise APIError(
+                    status_code=404,
+                    code="POLICY_CATEGORY_NOT_FOUND",
+                    message="政策类别不存在或暂无可用的政策节点。",
+                )
+            records, stats = repository.policy_nodes(
+                category_id=selected.id if selected is not None else None,
+                occurred_from=occurred_from,
+                occurred_to=occurred_to,
+                updated_since=normalized_updated_since,
+                page=page,
+                page_size=page_size,
+                order=order,
+            )
+        items = [
+            PolicyNodeItem(
+                policy_id=record.policy_id,
+                occurred_on=record.occurred_on,
+                title=record.title,
+                canonical_url=record.canonical_url,
+                publisher=record.publisher,
+                published_at=record.published_at,
+                updated_at=record.updated_at,
+                days_since_previous=(
+                    (record.occurred_on - record.previous_on).days if record.previous_on is not None else None
+                ),
+                category=PolicyReferenceRead(
+                    id=record.category_id,
+                    code=record.category_code,
+                    name=record.category_name,
+                ),
+                source=PolicyNodeSource(
+                    id=record.source_id,
+                    code=record.source_code,
+                    name=record.source_name,
+                ),
+            )
+            for record in records
+        ]
+        return PolicyNodeFeed(
+            generated_at=self._aware_now(),
+            series=PolicyNodeSeries(
+                category=(
+                    PolicyNodeCategory(
+                        id=selected.id,
+                        code=selected.code,
+                        name=selected.name,
+                        node_count=stats.total,
+                    )
+                    if selected is not None
+                    else None
+                ),
+                node_count=stats.total,
+                first_occurred_on=stats.first_occurred_on,
+                last_occurred_on=stats.last_occurred_on,
+                gap_days=PolicyNodeGapSummary(
+                    min_days=stats.min_gap_days,
+                    max_days=stats.max_gap_days,
+                    mean_days=stats.mean_gap_days,
+                ),
+            ),
+            categories=categories,
+            total=stats.total,
+            page=page,
+            page_size=page_size,
+            has_more=page * page_size < stats.total,
+            items=items,
+        )
 
     def revision_count(self, policy_id: int) -> int:
         with self._sessions() as session:

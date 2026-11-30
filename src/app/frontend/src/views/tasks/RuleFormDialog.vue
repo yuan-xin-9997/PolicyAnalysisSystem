@@ -23,6 +23,8 @@ const form = reactive({
   excludeKeywords: '',
   rssUrls: '',
   channelUrls: '',
+  channelFetchMode: 'auto' as 'auto' | 'http' | 'browser',
+  seedOnly: false,
   historyYears: 5,
   isActive: true,
   triggerMode: 'manual',
@@ -49,6 +51,8 @@ watch(
       form.excludeKeywords = rule.exclude_keywords.join('\n')
       form.rssUrls = rule.discovery.rss_urls.join('\n')
       form.channelUrls = rule.discovery.channel_urls.join('\n')
+      form.channelFetchMode = rule.discovery.channel_fetch_mode ?? 'auto'
+      form.seedOnly = rule.discovery.seed_only === true
       form.historyYears = rule.history_years
       form.isActive = rule.is_active
       form.triggerMode = rule.trigger_mode
@@ -62,6 +66,8 @@ watch(
       form.excludeKeywords = ''
       form.rssUrls = ''
       form.channelUrls = ''
+      form.channelFetchMode = 'auto'
+      form.seedOnly = false
       form.historyYears = 5
       form.isActive = true
       form.triggerMode = 'manual'
@@ -100,7 +106,7 @@ async function saveRule(): Promise<void> {
     validationMessage.value = '历史窗口必须在 1 到 20 年之间。'
     return
   }
-  if (rssUrls.length + channelUrls.length === 0) {
+  if (rssUrls.length + channelUrls.length === 0 && !form.seedOnly) {
     validationMessage.value = '请至少配置一个 RSS 或栏目入口。'
     return
   }
@@ -123,7 +129,12 @@ async function saveRule(): Promise<void> {
     include_keywords: includeKeywords,
     exclude_keywords: excludeKeywords,
     history_years: form.historyYears,
-    discovery: { rss_urls: rssUrls, channel_urls: channelUrls },
+    discovery: {
+      rss_urls: rssUrls,
+      channel_urls: channelUrls,
+      ...(form.channelFetchMode !== 'auto' ? { channel_fetch_mode: form.channelFetchMode } : {}),
+      ...(form.seedOnly ? { seed_only: true } : {}),
+    },
     is_active: form.isActive,
   }
   if (form.triggerMode === 'schedule') {

@@ -110,3 +110,27 @@ def test_dateline_with_beijing_city_keeps_two_digit_month() -> None:
     )
 
     assert occurred == date(2022, 12, 14)
+
+
+def test_multi_day_meeting_uses_its_closing_day() -> None:
+    occurred = derive_occurred_on(
+        "中国共产党第十八届中央委员会第六次全体会议公报",
+        "中国共产党第十八届中央委员会第六次全体会议，于2016年10月24日至27日在北京举行。",
+        datetime(2016, 10, 27, 0, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2016, 10, 27)
+
+
+def test_full_width_meeting_date_beats_archive_republication_date() -> None:
+    occurred = derive_occurred_on(
+        "中国共产党第十六届中央委员会第一次全体会议公报",
+        (
+            "中国共产党第十六届中央委员会第一次全体会议公报\n"
+            "2014-11-14\n"
+            "中国共产党第十六届中央委员会第一次全体会议，于２００２年１１月１５日在北京举行。"
+        ),
+        datetime(2002, 11, 15, 0, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2002, 11, 15)

@@ -1,0 +1,128 @@
+[
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/65410/4519038.html",
+    "expected_title": "中国共产党第十六届中央委员会第二次全体会议公报",
+    "expected_published_date": "2003-02-26",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/65411/4429167.html",
+    "expected_title": "中国共产党第十六届中央委员会第三次全体会议公报",
+    "expected_published_date": "2003-10-14",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/65412/4429181.html",
+    "expected_title": "中国共产党第十六届中央委员会第四次全体会议公报",
+    "expected_published_date": "2004-09-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/65414/4429222.html",
+    "expected_title": "中国共产党第十六届中央委员会第五次全体会议公报",
+    "expected_published_date": "2005-10-11",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/72347/4912748.html",
+    "expected_title": "中国共产党第十六届中央委员会第六次全体会议公报",
+    "expected_published_date": "2006-10-11",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/64569/104868/6375064.html",
+    "expected_title": "中国共产党第十六届中央委员会第七次全体会议公报",
+    "expected_published_date": "2007-10-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64162/64168/106155/116856/6938299.html",
+    "expected_title": "中国共产党第十七届中央委员会第二次全体会议公报",
+    "expected_published_date": "2008-02-27",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/GB/64093/64094/10080626.html",
+    "expected_title": "中国共产党第十七届中央委员会第四次全体会议公报",
+    "expected_published_date": "2009-09-18",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n/2014/1023/c64094-25896724.html",
+    "expected_title": "中国共产党第十八届中央委员会第四次全体会议公报",
+    "expected_published_date": "2014-10-23",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2017/1014/c64094-29587494.html",
+    "expected_title": "中国共产党第十八届中央委员会第七次全体会议公报",
+    "expected_published_date": "2017-10-14",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/19th/n1/2017/1025/c414305-29608266.html",
+    "expected_title": "中国共产党第十九届中央委员会第一次全体会议公报",
+    "expected_published_date": "2017-10-25",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2018/0119/c64094-29776109.html",
+    "expected_title": "中国共产党第十九届中央委员会第二次全体会议公报",
+    "expected_published_date": "2018-01-19",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2018/0228/c64094-29840241.html",
+    "expected_title": "中国共产党第十九届中央委员会第三次全体会议公报",
+    "expected_published_date": "2018-02-28",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2019/1031/c64094-31431615.html",
+    "expected_title": "中国共产党第十九届中央委员会第四次全体会议公报",
+    "expected_published_date": "2019-10-31",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2020/1029/c64094-31911510.html",
+    "expected_title": "中国共产党第十九届中央委员会第五次全体会议公报",
+    "expected_published_date": "2020-10-29",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2021/1111/c64387-32280050.html",
+    "expected_title": "中国共产党第十九届中央委员会第六次全体会议公报",
+    "expected_published_date": "2021-11-11",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2022/1012/c64387-32544020.html",
+    "expected_title": "中国共产党第十九届中央委员会第七次全体会议公报",
+    "expected_published_date": "2022-10-12",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/20th/n1/2022/1023/c448334-32549949.html",
+    "expected_title": "中国共产党第二十届中央委员会第一次全体会议公报",
+    "expected_published_date": "2022-10-23",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2023/0228/c64094-32633204.html",
+    "expected_title": "中国共产党第二十届中央委员会第二次全体会议公报",
+    "expected_published_date": "2023-02-28",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2024/0718/c64094-40280555.html",
+    "expected_title": "中国共产党第二十届中央委员会第三次全体会议公报",
+    "expected_published_date": "2024-07-18",
+    "is_verified": true
+  },
+  {
+    "url": "https://cpc.people.com.cn/n1/2025/1023/c64094-40588223.html",
+    "expected_title": "中国共产党第二十届中央委员会第四次全体会议公报",
+    "expected_published_date": "2025-10-23",
+    "is_verified": true
+  }
+]

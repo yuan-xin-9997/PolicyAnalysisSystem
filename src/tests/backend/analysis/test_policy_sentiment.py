@@ -64,3 +64,14 @@ def test_custom_keywords_override_defaults_for_one_category() -> None:
     assert result.development_count == 2
     assert result.security_count == 0
     assert result.development_terms[0].term == "人工智能"
+
+
+def test_default_lexicon_distinguishes_growth_from_risk_language() -> None:
+    growth = analyze_sentiment("", "稳定预期，扩大内需。")
+    risk = analyze_sentiment("", "守住不发生系统性风险底线，严防风险外溢。")
+
+    assert growth.security_count == 0
+    assert growth.development_count == 2
+    assert risk.security_count == 3
+    assert {term.term for term in growth.development_terms} >= {"稳定预期", "扩大内需"}
+    assert {term.term for term in risk.security_terms} >= {"系统性风险", "风险外溢"}

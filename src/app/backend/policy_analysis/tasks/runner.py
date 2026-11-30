@@ -14,9 +14,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.collectors.base import DiscoveredLink, ExtractedArticle, WebFetchClientError
 from policy_analysis.collectors.csrc import CsrcCollector
+from policy_analysis.collectors.encoding import has_corrupted_text
+from policy_analysis.collectors.plenum import classify_packaged_plenum
 from policy_analysis.collectors.xinhua import XinhuaCollector
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService, PolicyWriteError
+from policy_analysis.sources.bootstrap import (
+    PLENUM_ARCHIVE_START,
+    PLENUM_CATEGORY_CODE,
+    PLENUM_CATEGORY_NAME,
+    packaged_plenum_seeds,
+)
 from policy_analysis.sources.models import SeedUrl
 from policy_analysis.sources.schemas import DiscoveryConfig
 from policy_analysis.tasks.models import TaskItemStatus, TaskStatus
@@ -44,6 +52,7 @@ class _Candidate:
     verified_seed: bool = False
     expected_title: str | None = None
     expected_date: date | None = None
+    packaged_plenum: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +112,12 @@ class TaskRunner:
                 return self._failed(task_id, "采集规则或关联配置未启用。")
             collector = self._build_collector(config)
             cutoff, upper = _rolling_window(now, config.history_years)
+            archive_seeds = (
+                packaged_plenum_seeds()
+                if rule.category.id == config.category_id
+                and (rule.category.code == PLENUM_CATEGORY_CODE or rule.category.name == PLENUM_CATEGORY_NAME)
+                else frozenset()
+            )
             discovered = self._candidates(
                 collector,
                 config.discovery,
@@ -110,6 +125,7 @@ class TaskRunner:
                 cutoff.date(),
                 upper.date(),
                 task_id,
+                archive_seeds,
             )
             candidates = discovered.candidates
             self._repository.set_discovered_count(task_id, len(candidates))
@@ -131,7 +147,22 @@ class TaskRunner:
                 )
                 try:
                     article = self._webfetch.extract_article(candidate.url)
-                    classification = collector.classify(candidate.url, article, cutoff)
+                    if candidate.packaged_plenum:
+                        html = self._webfetch.fetch_text(candidate.url, mode="http")
+                        classification = classify_packaged_plenum(
+                            html,
+                            article,
+                            candidate.canonical_url,
+                            candidate.expected_title or "",
+                            candidate.expected_date or PLENUM_ARCHIVE_START,
+                            self._minimum_content_chars,
+                        )
+                    else:
+                        classification = collector.classify(candidate.url, article, cutoff)
+                    if has_corrupted_text(classification.title) or (
+                        not classification.accepted and has_corrupted_text(classification.content)
+                    ):
+                        raise _ItemFailure("ARTICLE_TEXT_ENCODING_INVALID", "政策文字编码异常，无法采集。")
                     seed_reason = _seed_mismatch(candidate, classification.title, classification.published_at)
                     if seed_reason:
                         raise _ItemFailure(seed_reason, "已核验种子元数据与页面不一致。")
@@ -162,7 +193,13 @@ class TaskRunner:
                         )
                         productive = True
                         continue
-                    body = self._paragraph_body(collector, candidate.url, classification.content, task_id)
+                    body = (
+                        classification.content
+                        if candidate.packaged_plenum
+                        else self._paragraph_body(collector, candidate.url, classification.content, task_id)
+                    )
+                    if has_corrupted_text(body):
+                        raise _ItemFailure("ARTICLE_TEXT_ENCODING_INVALID", "政策正文编码异常，无法采集。")
                     content_hash = hashlib.sha256(body.encode("utf-8")).hexdigest()
                     record = PolicyWrite(
                         source_id=config.source_id,
@@ -293,11 +330,11 @@ class TaskRunner:
                 {"candidate_url": url},
             )
             return fallback
-        if not body:
+        if not body or has_corrupted_text(body):
             self._repository.add_log(
                 task_id,
                 "warning",
-                "正文段落解析为空，回退扁平正文。",
+                "正文段落编码异常，回退扁平正文。" if body else "正文段落解析为空，回退扁平正文。",
                 {"candidate_url": url},
             )
             return fallback
@@ -325,15 +362,25 @@ class TaskRunner:
         lower: date,
         upper: date,
         task_id: int,
+        archive_seeds: frozenset[tuple[str, str, date]],
     ) -> _DiscoveryResult:
         ordered: dict[str, _Candidate] = {}
         attempted = 0
         failed = 0
         for seed in seeds:
-            if lower <= seed.expected_published_date <= upper:
+            packaged = (
+                seed.is_verified
+                and (seed.url, seed.expected_title, seed.expected_published_date) in archive_seeds
+            )
+            if (PLENUM_ARCHIVE_START if packaged else lower) <= seed.expected_published_date <= upper:
                 canonical = collector.canonicalize(seed.url)
                 candidate = _Candidate(
-                    seed.url, canonical, seed.is_verified, seed.expected_title, seed.expected_published_date
+                    seed.url,
+                    canonical,
+                    seed.is_verified,
+                    seed.expected_title,
+                    seed.expected_published_date,
+                    packaged,
                 )
                 previous = ordered.get(canonical)
                 if previous is None or candidate.verified_seed:

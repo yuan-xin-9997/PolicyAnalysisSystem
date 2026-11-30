@@ -17,6 +17,8 @@ from policy_analysis.analysis.schemas import (
     CreateAnalysisTaskRequest,
     CreateAnalysisTaskResponse,
     CreateComparisonTaskRequest,
+    MeetingBaseline,
+    MeetingWordingResult,
     PolicyComparisonReport,
     PolicySentimentFeed,
     PolicySentimentResult,
@@ -122,6 +124,16 @@ def get_policy_sentiment(
     service: AnalysisService = Depends(get_analysis_service),
 ) -> PolicySentimentResult:
     return service.policy_sentiment(category_id)
+
+
+@router.get("/meeting-wording", response_model=MeetingWordingResult)
+def get_meeting_wording(
+    policy_id: Annotated[int | None, Query(ge=1)] = None,
+    comparison: MeetingBaseline = "year_over_year",
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> MeetingWordingResult:
+    return service.meeting_wording(policy_id, comparison)
 
 
 @router.post("/tasks", response_model=CreateAnalysisTaskResponse)

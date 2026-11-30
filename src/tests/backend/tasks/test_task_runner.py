@@ -139,6 +139,38 @@ def runner(sessions, client):
     )
 
 
+def test_plenum_archive_collects_only_packaged_verified_seeds_outside_rolling_window(task_db) -> None:
+    known = "https://cpc.people.com.cn/GB/64162/64168/64569/65412/4429181.html"
+    unlisted = "https://cpc.people.com.cn/GB/64162/64168/64569/65412/unlisted.html"
+    publication = date(2004, 9, 19)
+    title = "中国共产党第十六届中央委员会第四次全体会议公报"
+    _, rule_id = catalog(
+        task_db,
+        seed_urls=[(known, True, title, publication), (unlisted, True, title, publication)],
+        discovery_config_json='{"rss_urls":[],"channel_urls":[],"seed_only":true}',
+    )
+    with task_db.begin() as db:
+        rule = db.get(CollectionRule, rule_id)
+        rule.category.code = "central_committee_plenum"
+        rule.source.allowed_domains_json = '["cpc.people.com.cn"]'
+        rule.include_keywords_json = '["全体会议公报"]'
+    repo = TaskRepository(task_db)
+    task = repo.create_task(rule_id, "manual", {}, NOW)
+    body = f"新华社北京9月19日电 {title}。" + "全会审议通过决定。" * 20
+    client = FakeWebFetch(task_db, {known: article(publication.isoformat(), content=body, title=title)})
+    client.fetch_text = lambda *_args, **_kwargs: (
+        f'<h1>{title}</h1><div id="zoom"><p>（２００４年９月１９日中国共产党第十六届中央委员会'
+        f"第四次全体会议通过）</p><p>{body}</p></div>"
+    )
+
+    result = runner(task_db, client).run(task.id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    assert unlisted not in client.calls
+    with task_db() as db:
+        assert db.scalar(select(Policy.canonical_url)) == known
+
+
 def test_repository_creates_and_reads_pending_task_with_snapshot(task_db) -> None:
     _task_id, rule_id = catalog(task_db, seed_urls=[])
     repository = TaskRepository(task_db)
@@ -286,6 +318,37 @@ def test_runner_falls_back_to_flat_content_when_paragraph_fetch_fails(task_db) -
         assert policy.content_hash == expected_hash
         logs = list(db.scalars(select(CrawlTaskLog).where(CrawlTaskLog.task_id == task_id)))
         assert any("回退扁平正文" in log.message for log in logs)
+
+
+@pytest.mark.parametrize("corrupt_flat", [False, True])
+def test_runner_never_writes_corrupted_html_paragraphs(task_db, corrupt_flat: bool) -> None:
+    url = "https://www.news.cn/20260801/seed.html"
+    title = "中共中央政治局召开会议"
+    task_id, _ = catalog(task_db, seed_urls=[(url, True, title, date(2026, 8, 1))])
+    flat = "新华社北京8月1日电 " + title + "。" + "分析研究当前经济形势。" * 5
+    extracted = flat + "��ߡ��。" if corrupt_flat else flat
+    client = FakeWebFetch(task_db, {url: article("2026-08-01", content=extracted)})
+
+    def fetch_text(requested_url: str, **_kwargs: object) -> str:
+        if requested_url == url:
+            return '<div id="detail"><p>&#65533;��7��18�յ�</p></div>'
+        return "<rss><channel></channel></rss>"
+
+    client.fetch_text = fetch_text
+    result = runner(task_db, client).run(task_id)
+
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        item = db.scalar(select(CrawlTaskItem).where(CrawlTaskItem.task_id == task_id))
+        assert item is not None
+        if corrupt_flat:
+            assert result.status is TaskStatus.FAILED
+            assert policy is None
+            assert item.reason_code == "ARTICLE_TEXT_ENCODING_INVALID"
+        else:
+            assert result.status is TaskStatus.SUCCEEDED
+            assert policy is not None and policy.content_text == flat
+            assert policy.content_hash == hashlib.sha256(flat.encode("utf-8")).hexdigest()
 
 
 def test_runner_accepts_verified_seed_when_extracted_title_carries_site_suffix(task_db) -> None:

@@ -13,6 +13,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date
+from functools import cache
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,13 @@ _ALLOWED_BASE_DOMAINS = frozenset(
         "people.com.cn",
         "cctv.com",
         "csrc.gov.cn",
+        "12371.cn",
+        "kp.china-embassy.gov.cn",
+        "www.ccphistory.org.cn",
+        "www.jjckb.cn",
+        "www.moe.gov.cn",
+        "www.gov.cn",
+        "www.spp.gov.cn",
     }
 )
 
@@ -195,11 +203,70 @@ CSRC_PARTY_COMMITTEE_SPEC = ScenarioSpec(
     },
 )
 
+PLENUM_CATEGORY_CODE = "central_committee_plenum"
+PLENUM_CATEGORY_NAME = "中国共产党中央委员会公报"
+PLENUM_ARCHIVE_START = date(2002, 11, 15)
+_PLENUM_TITLE = ("全体会议公报",)
+_NO_DISCOVERY: dict[str, object] = {"rss_urls": [], "channel_urls": [], "seed_only": True}
+
+PLENUM_PEOPLE_SPEC = ScenarioSpec(
+    key="central_plenum_people",
+    resource_name="people_central_plenum_seed_urls.json",
+    category_code=PLENUM_CATEGORY_CODE,
+    category_name=PLENUM_CATEGORY_NAME,
+    category_description="中国共产党第十六届中央委员会以来的历次全体会议公报",
+    rule_name=PLENUM_CATEGORY_NAME,
+    include_keywords=_PLENUM_TITLE,
+    history_years=5,
+    earliest_date=PLENUM_ARCHIVE_START,
+    latest_date=date(2026, 12, 31),
+    title_must_contain=_PLENUM_TITLE,
+    source_code="people",
+    source_name="人民网",
+    source_organization="人民日报社",
+    source_base_url="https://www.people.com.cn/",
+    allowed_domains=("people.com.cn", "cpc.people.com.cn"),
+    requires_url_date=False,
+    discovery=_NO_DISCOVERY,
+)
+
+PLENUM_OFFICIAL_ARCHIVE_SPEC = ScenarioSpec(
+    key="central_plenum_official_archive",
+    resource_name="official_central_plenum_archive_seed_urls.json",
+    category_code=PLENUM_CATEGORY_CODE,
+    category_name=PLENUM_CATEGORY_NAME,
+    category_description=PLENUM_PEOPLE_SPEC.category_description,
+    rule_name="中国共产党中央委员会公报（官方档案）",
+    include_keywords=_PLENUM_TITLE,
+    history_years=5,
+    earliest_date=PLENUM_ARCHIVE_START,
+    latest_date=date(2026, 12, 31),
+    title_must_contain=_PLENUM_TITLE,
+    source_code="official_plenum_archive",
+    source_name="官方全会公报档案",
+    source_organization="公报官方发布及转载机构",
+    source_base_url="https://www.12371.cn/special/lczgzyqh/",
+    allowed_domains=(
+        "www.12371.cn",
+        "fuwu.12371.cn",
+        "news.12371.cn",
+        "www.ccphistory.org.cn",
+        "www.jjckb.cn",
+        "www.moe.gov.cn",
+        "kp.china-embassy.gov.cn",
+        "www.news.cn",
+    ),
+    requires_url_date=False,
+    discovery=_NO_DISCOVERY,
+)
+
 DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
     POLITBURO_SPEC,
     FINANCE_COUNCIL_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,
+    PLENUM_PEOPLE_SPEC,
+    PLENUM_OFFICIAL_ARCHIVE_SPEC,
 )
 DEFAULT_SCENARIO = POLITBURO_SPEC
 
@@ -237,6 +304,15 @@ def import_seed_manifest(
     return source_service.import_seed_urls(rule_id, entries)
 
 
+@cache
+def packaged_plenum_seeds() -> frozenset[tuple[str, str, date]]:
+    return frozenset(
+        (seed.url, seed.expected_title, seed.expected_published_date)
+        for spec in (PLENUM_PEOPLE_SPEC, PLENUM_OFFICIAL_ARCHIVE_SPEC)
+        for seed in load_seed_manifest(spec=spec)
+    )
+
+
 def bootstrap_default_catalog(sessions: sessionmaker[Session]) -> dict[str, SeedImportResult]:
     """Ensure every default scenario has a category, source, rule, and seed manifest."""
 
@@ -262,6 +338,17 @@ def _read_manifest(path: Path | None, spec: ScenarioSpec) -> bytes:
 
 def _ensure_category(session: Session, spec: ScenarioSpec) -> PolicyCategory:
     category = session.scalar(select(PolicyCategory).where(PolicyCategory.code == spec.category_code))
+    if category is None and spec.category_code == PLENUM_CATEGORY_CODE:
+        # Reuse a site-created category for the same inventory and preserve its policy IDs.
+        category = session.scalar(
+            select(PolicyCategory)
+            .where(PolicyCategory.name == spec.category_name)
+            .order_by(PolicyCategory.id)
+        )
+        if category is not None and category.code != spec.category_code:
+            # Publish the scenario's code as the stable series identifier that
+            # external subscribers use, instead of the generated ``custom_`` code.
+            category.code = spec.category_code
     if category is None:
         category = PolicyCategory(
             code=spec.category_code,

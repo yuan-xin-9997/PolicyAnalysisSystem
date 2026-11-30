@@ -38,6 +38,12 @@ export async function installMockApi(page: Page): Promise<void> {
     if (path === '/api/v1/policy-categories') return fulfillJson(route, [category()])
     if (path === '/api/v1/analysis/sentiment-keywords') return fulfillJson(route, analysisSentimentKeywords())
     if (path === '/api/v1/analysis/sentiment') return fulfillJson(route, analysisSentiment())
+    if (path === '/api/v1/analysis/meeting-wording') {
+      return fulfillJson(route, {
+        lexicon_version: 1, comparison: 'year_over_year',
+        status: 'no_meetings', meetings: [], current: null, baseline: null, topics: [],
+      })
+    }
     if (path === '/api/v1/analysis/tasks' && method === 'POST') return fulfillJson(route, { task_id: 51, status: 'pending' })
     if (path === '/api/v1/analysis/tasks' && method === 'GET') return fulfillJson(route, analysisTaskPage())
     if (path === '/api/v1/analysis/tasks/51') return fulfillJson(route, analysisTask(51))

@@ -101,6 +101,32 @@ const sentimentKeywords = {
   ],
 }
 
+const currentMeeting = {
+  policy_id: 9, title: '分析研究当前经济形势和经济工作', occurred_on: '2026-07-30',
+  canonical_url: 'https://www.news.cn/current.htm', slot: 'regular', han_chars: 400,
+}
+const baselineMeeting = {
+  policy_id: 7, title: '中央政治局召开经济会议', occurred_on: '2025-07-30',
+  canonical_url: 'https://www.news.cn/baseline.htm', slot: 'regular', han_chars: 500,
+}
+const meetingWording = {
+  meetings: [currentMeeting, baselineMeeting], current: currentMeeting, baseline: baselineMeeting,
+  comparison: 'year_over_year', status: 'ready', lexicon_version: 1,
+  topics: [{
+    key: 'housing', name: '房地产', current: { count: 2, per_thousand: 5 },
+    baseline: { count: 1, per_thousand: 2 }, delta_per_thousand: 3,
+    terms: [{
+      term: '止跌回稳', current: { count: 1, per_thousand: 2.5 }, baseline: { count: 0, per_thousand: 0 },
+      delta_per_thousand: 2.5,
+    }],
+    evidence: {
+      subject: '房地产',
+      current: [{ text: '加快', changed: true }, { text: '推动房地产市场止跌回稳。', changed: false }],
+      baseline: [{ text: '支持房地产市场平稳发展。', changed: false }],
+    },
+  }],
+}
+
 const logs = {
   items: [{ id: 1, level: 'info', message: '词频分析完成。', context: {}, created_at: '2026-07-31T04:01:00Z' }],
   total: 1,
@@ -124,6 +150,11 @@ const comparisonReport = {
 function mockFetch(task: object = succeededTask, list: object[] = [succeededTask]) {
   return vi.fn().mockImplementation((input: string | URL | Request, options?: RequestInit) => {
     const url = String(input)
+    if (url.includes('/analysis/meeting-wording')) {
+      return Promise.resolve(jsonResponse(url.includes('comparison=previous')
+        ? { ...meetingWording, comparison: 'previous', status: 'missing_baseline', baseline: null, topics: [] }
+        : meetingWording))
+    }
     if (url.includes('/analysis/sentiment-keywords')) {
       if (options?.method === 'PUT' || options?.method === 'DELETE') {
         return Promise.resolve({
@@ -149,7 +180,10 @@ function mockFetch(task: object = succeededTask, list: object[] = [succeededTask
 async function renderAnalysis(path = '/analysis?taskId=51') {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/analysis', name: 'analysis', component: AnalysisView }],
+    routes: [
+      { path: '/analysis', name: 'analysis', component: AnalysisView },
+      { path: '/policies/:policyId', component: { template: '<div>政策详情</div>' } },
+    ],
   })
   await router.push(path)
   const pinia = createPinia()
@@ -211,6 +245,21 @@ describe('政策分析', () => {
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('category_id=2'))).toBe(true),
     )
+  })
+
+  it('展示会议对照的词频与原句，并可切换基准', async () => {
+    vi.stubGlobal('fetch', mockFetch())
+    await renderAnalysis('/analysis')
+
+    expect(await screen.findByRole('heading', { name: '会议措辞对照' })).toBeInTheDocument()
+    expect(await screen.findByText('本期出现')).toBeInTheDocument()
+    expect(screen.getByText('加快').tagName).toBe('MARK')
+    expect(screen.getByText('支持房地产市场平稳发展。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看基准通稿' }))
+      .toHaveAttribute('href', baselineMeeting.canonical_url)
+
+    await fireEvent.update(screen.getByLabelText('对照基准'), 'previous')
+    expect(await screen.findByText('缺少可对照的上一场经济会议。')).toBeInTheDocument()
   })
 
   it('管理员可配置当前类别的情绪关键词', async () => {

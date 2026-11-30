@@ -18,6 +18,7 @@ import { formatBeijingTime } from '../../utils/time'
 import WordCloudChart from '../../components/charts/WordCloudChart.vue'
 import PolicySentimentChart from '../../components/charts/PolicySentimentChart.vue'
 import RelationGraphChart from '../../components/charts/RelationGraphChart.vue'
+import MeetingWordingPanel from './MeetingWordingPanel.vue'
 
 type Tab = 'frequency' | 'cloud' | 'graph'
 
@@ -37,6 +38,7 @@ const sentiment = ref<PolicySentimentResult | null>(null)
 const sentimentCategoryId = ref('')
 const sentimentLoading = ref(true)
 const sentimentError = ref('')
+const chartSelection = ref<{ policyId: number } | null>(null)
 const keywordSettings = ref<SentimentKeywordSettingsResult | null>(null)
 const keywordError = ref('')
 const keywordMessage = ref('')
@@ -364,9 +366,13 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
       <p v-else-if="sentimentLoading" class="state-card">正在计算政策用词情绪…</p>
       <template v-else-if="sentiment && sentiment.items.length > 0">
         <div class="sentiment-chart-card">
-          <PolicySentimentChart :items="sentiment.items" @open-policy="openPolicy" />
+          <PolicySentimentChart
+            :items="sentiment.items"
+            @open-policy="openPolicy"
+            @select-policy="chartSelection = { policyId: $event }"
+          />
         </div>
-        <p class="sentiment-hint">同一类别政策按发生时间连线；双击圆点打开对应政策详情。</p>
+        <p class="sentiment-hint">单击经济会议圆点查看措辞对照。双击圆点打开政策详情。</p>
         <div class="sentiment-summary" aria-live="polite">
           <span class="sentiment-count development">发展 {{ sentimentBreakdown.发展 }} 篇</span>
           <span class="sentiment-count security">安全 {{ sentimentBreakdown.安全 }} 篇</span>
@@ -381,6 +387,8 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
         <code>(发展词 - 安全词) / (发展词 + 安全词) × 100</code>；
         ±15 以内记为均衡。悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
       </p>
+
+      <MeetingWordingPanel :chart-selection="chartSelection" />
 
       <details
         v-if="isAdmin && selectedKeywordCategory"

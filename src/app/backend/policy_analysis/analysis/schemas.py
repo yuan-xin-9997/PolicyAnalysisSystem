@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -238,6 +238,61 @@ class PolicySentimentResult(StrictModel):
     category: SentimentCategory | None
     items: list[PolicySentimentPoint]
     total: int = Field(ge=0)
+
+
+MeetingBaseline = Literal["year_over_year", "previous"]
+
+
+class EconomicMeetingRef(StrictModel):
+    policy_id: int
+    title: str
+    canonical_url: str
+    occurred_on: date
+    slot: Literal["regular", "extra"]
+    han_chars: int
+
+
+class WordingFrequency(StrictModel):
+    count: int
+    per_thousand: float
+
+
+class WordingTermChange(StrictModel):
+    term: str
+    current: WordingFrequency
+    baseline: WordingFrequency
+    delta_per_thousand: float
+
+
+class WordingQuotePart(StrictModel):
+    text: str
+    changed: bool
+
+
+class WordingEvidence(StrictModel):
+    subject: str
+    current: list[WordingQuotePart]
+    baseline: list[WordingQuotePart]
+
+
+class WordingTopicChange(StrictModel):
+    key: str
+    name: str
+    current: WordingFrequency
+    baseline: WordingFrequency
+    delta_per_thousand: float
+    terms: list[WordingTermChange]
+    evidence: WordingEvidence | None
+
+
+class MeetingWordingResult(StrictModel):
+    lexicon_version: int
+    comparison: MeetingBaseline
+    status: Literal["ready", "no_meetings", "missing_baseline", "insufficient_text"]
+    meetings: list[EconomicMeetingRef]
+    current: EconomicMeetingRef | None
+    baseline: EconomicMeetingRef | None
+    topics: list[WordingTopicChange]
 
 
 class AnalysisTaskLogItem(StrictModel):

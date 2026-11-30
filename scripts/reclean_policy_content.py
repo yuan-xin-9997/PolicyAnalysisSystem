@@ -19,6 +19,7 @@ Two modes:
   安全回退到扁平清洗（同默认模式），绝不因重抓失败阻塞清洗。
 
 - 仅更新清洗后内容确有变化的行；未变化的行不写库。
+- 编码异常的行保留原状，由 repair_policy_encoding 模块核验并恢复。
 - ``policies_fts_au`` 触发器会在 ``UPDATE OF content_text`` 时自动同步全文索引。
 - 历史 ``policy_revisions`` 不在详情页展示，保持原样不动。
 - 幂等：可重复执行，第二次运行不会产生变更。
@@ -42,6 +43,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from policy_analysis.collectors.base import WebFetchClientError
+from policy_analysis.collectors.encoding import has_corrupted_text
 from policy_analysis.collectors.xinhua import _clean_content, extract_paragraphs
 from policy_analysis.core.settings import load_settings
 
@@ -81,7 +83,7 @@ def _refetch_body(fetch_text: FetchText, url: str, fallback: str) -> tuple[str, 
     except (WebFetchClientError, ValueError):
         return fallback, False
     body = _paragraph_body_from_html(html)
-    if not body:
+    if not body or has_corrupted_text(body):
         return fallback, False
     return body, True
 
@@ -172,10 +174,15 @@ def main(
         written = 0
         refetched = 0
         fell_back = 0
+        corrupted = 0
         samples: list[tuple[int, str]] = []
 
         for policy_id, canonical_url, content_text in rows:
             if not isinstance(content_text, str):
+                unchanged += 1
+                continue
+            if has_corrupted_text(content_text):
+                corrupted += 1
                 unchanged += 1
                 continue
             fallback = _clean_content(content_text)
@@ -200,6 +207,8 @@ def main(
                 )
                 written += 1
 
+        if corrupted:
+            print(f"已保留 {corrupted} 条编码异常的正文，请运行 python -m scripts.repair_policy_encoding。")
         if args.dry_run:
             mode = "重抓分段" if args.refetch else "扁平清洗"
             extra = f"，重抓 {refetched} 条，回退 {fell_back} 条" if args.refetch else ""

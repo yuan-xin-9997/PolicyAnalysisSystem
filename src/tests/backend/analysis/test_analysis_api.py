@@ -246,7 +246,7 @@ def test_policy_sentiment_feed_exposes_policy_occurrence_and_sentiment(
     body = response.json()
     assert body["model"]["name"] == "development-security-word"
     assert body["keyword_config_version"]
-    assert body["model"]["version"] == 1
+    assert body["model"]["version"] == 2
     assert body["model"]["threshold"] == 15.0
     assert body["total"] == 1
     assert body["page"] == 1

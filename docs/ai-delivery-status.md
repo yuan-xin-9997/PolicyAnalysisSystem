@@ -4,7 +4,7 @@
 
 - 独立、带 scope/过期时间、可撤销的凭据；明文仅创建时返回，数据库仅存摘要。
 - 复用 `/api/v1` 核心业务、原用户/页面权限及异步任务执行器；不允许机器凭据管理用户、配置或凭据。
-- 官方 `mcp==1.30.0`、Streamable HTTP、21 个工具；OAuth 元数据发现、client_credentials 扩展、短期令牌及 resource 绑定。
+- 官方 `mcp==1.30.0`、Streamable HTTP、23 个工具；OAuth 元数据发现、client_credentials 扩展、短期令牌及 resource 绑定。
 - 持久化幂等、参数和确认校验、限流、统一错误、API 与 MCP 写入审计。
 - 新增 0008 迁移、回退方案、部署前任务检查与 SQLite 一致性备份；Jenkins 保留整个 data 和线上配置，部署成功后执行真实 OAuth/MCP 语义验收。
 - [接入文档](ai-integration.md)、[需求规格](../openspec/specs/ai-integration/spec.md)、[设计说明](superpowers/specs/2026-10-25-ai-integration-design.md)。
@@ -44,7 +44,7 @@
 
 ## 网页增量（当前 main 提交）
 
-新增 `/settings/ai-access`，在现有设置区域管理本人凭据，支持最小只读默认范围、有效期、分页元数据、一次性复制和确认撤销，展示实际部署地址、21 个工具及客户端兼容说明。复用已有 API/MCP，不改数据库版本（仍为 0008）。新增当前用户 scope/分页接口及失败审计；普通用户伪造范围/user_id、跨用户请求均被拒绝。
+新增 `/settings/ai-access`，在现有设置区域管理本人凭据，支持最小只读默认范围、有效期、分页元数据、一次性复制和确认撤销，展示实际部署地址、23 个工具及客户端兼容说明。复用已有 API/MCP，不改数据库版本（仍为 0008）。新增当前用户 scope/分页接口及失败审计；普通用户伪造范围/user_id、跨用户请求均被拒绝。
 
 本次 Linux 全量 758 项测试通过，前端 77 项通过，类型/静态/构建检查通过。真实 Chromium 在隔离环境完成管理员及普通用户的创建、复制、实际 API 查询、OAuth/MCP 初始化与工具发现、重新打开不回显、撤销关联令牌、权限降低/账号停用、320px 布局及导航；复制后清除测试剪贴板，不输出密钥/令牌或保留 HAR/trace。
 

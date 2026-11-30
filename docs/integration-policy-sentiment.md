@@ -85,7 +85,7 @@ curl -sS \
   "keyword_config_version": "a1b2c3d4e5f60789",
   "model": {
     "name": "development-security-word",
-    "version": 1,
+    "version": 2,
     "score_min": -100,
     "score_max": 100,
     "threshold": 15.0,
@@ -154,7 +154,7 @@ curl -sS \
 (发展词次数 - 安全词次数) / (发展词次数 + 安全词次数) × 100
 ```
 
-该分数是透明的词频统计，不是大模型判断，也不代表政策价值判断。
+模型 v2 更新系统默认词表，并优先匹配较长的短语，同一处正文只计一个默认词。类别自定义词表沿用逐词计数。得分用于观察政策文本的用词侧重。
 
 ### 关键词配置版本
 
@@ -163,7 +163,7 @@ curl -sS \
 - 顶层 `keyword_config_version`：所有类别版本 + 系统默认词表 + 情绪模型版本的 SHA-256 短指纹。任意类别词表或默认词表变化时都会变化，适合作为“是否需要重新同步”的总体判断。
 - `categories[].keyword_config_version` 和每个 `items[].keyword_config_version`：该政策类别的单调递增版本，保存或恢复默认词表时递增，便于只重拉发生变化的类别。
 
-外部系统应保存上次同步的顶层版本；若顶层版本变化，再比较各类别的版本，只重新拉取变化的类别即可。不要仅依赖 `model.description` 判断关键词变化。
+外部系统应保存 `model.version`、顶层指纹和各类别版本。模型版本变化时全量重拉。模型版本相同且顶层指纹变化时，按类别版本重拉变化的类别。如果所有类别版本相同而顶层指纹仍有变化，执行全量重拉。
 
 ## 3. 外部系统接入建议
 
@@ -171,7 +171,7 @@ curl -sS \
 2. 首次全量同步：`page=1&page_size=500`，按 `has_more` 翻页，直到 `has_more=false`；
 3. 后续增量同步：记录上次同步成功的 `generated_at`，下次使用 `updated_since=<上次时间>`；
 4. 使用 `category_id` 可按类别订阅；`categories` 提供类别 ID、数量与类别版本；
-5. 保存上次的顶层 `keyword_config_version`，发生变化时按类别版本做定向重拉；
+5. 按模型版本、顶层指纹及类别版本判断全量重拉或定向重拉；
 6. `occurred_on` 是业务发生日期；`published_at`、`updated_at` 是 UTC 时间，展示时转换为北京时间（UTC+8）。
 
 ## 4. 错误
@@ -198,6 +198,10 @@ curl -sS \
 - `5xx`：服务端异常，建议指数退避重试。
 
 接口的 OpenAPI 文档可在系统 `/docs` 查看。
+
+需要按政策类别获取事件发生时间、标题和原文链接的离散序列时，见 [政策节点（离散标的）数据接口](integration-policy-nodes.md)。
+
+需要经济会议原句和词频差值时，可独立调用 `GET /api/v1/analysis/meeting-wording`。该接口沿用 `analysis:read`，可传 `policy_id` 和 `comparison=year_over_year|previous`，词频按两期经济议程正文使用同一主题词表计算。
 
 ## 5. Python 接入示例
 

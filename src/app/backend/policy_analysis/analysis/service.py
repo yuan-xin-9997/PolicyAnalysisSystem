@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from policy_analysis.analysis.meeting_wording import compare_meetings
 from policy_analysis.analysis.models import AnalysisTask
 from policy_analysis.analysis.repository import AnalysisRepository, AnalysisRepositoryError
 from policy_analysis.analysis.schemas import (
@@ -18,6 +19,8 @@ from policy_analysis.analysis.schemas import (
     AnalysisTaskPage,
     AnalysisTaskSummary,
     CreateAnalysisTaskResponse,
+    MeetingBaseline,
+    MeetingWordingResult,
     PolicyComparisonReport,
     PolicySentimentDetail,
     PolicySentimentFeed,
@@ -161,10 +164,13 @@ class AnalysisService:
             updated_at=updated_at,
         )
 
-    def _keywords_for_category(self, category_id: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def _keywords_for_category(
+        self,
+        category_id: int,
+    ) -> tuple[tuple[str, ...] | None, tuple[str, ...] | None]:
         setting = self.repository.sentiment_keyword_settings().get(category_id)
         if setting is None:
-            return DEVELOPMENT_KEYWORDS, SECURITY_KEYWORDS
+            return None, None
         return (
             tuple(_json_keywords(setting.development_keywords_json)),
             tuple(_json_keywords(setting.security_keywords_json)),
@@ -204,7 +210,7 @@ class AnalysisService:
         for policy, source, category in rows:
             setting = settings.get(category.id)
             if setting is None:
-                development_keywords, security_keywords = DEVELOPMENT_KEYWORDS, SECURITY_KEYWORDS
+                development_keywords, security_keywords = None, None
             else:
                 development_keywords = tuple(_json_keywords(setting.development_keywords_json))
                 security_keywords = tuple(_json_keywords(setting.security_keywords_json))
@@ -273,6 +279,21 @@ class AnalysisService:
             has_more=page * page_size < total,
             items=items,
         )
+
+    def meeting_wording(self, policy_id: int | None, comparison: MeetingBaseline) -> MeetingWordingResult:
+        category = next(
+            (row for row in self.repository.sentiment_categories() if row["code"] == "politburo_meeting"),
+            None,
+        )
+        policies = self.repository.sentiment_policies(int(category["id"])) if category else []
+        result = compare_meetings(policies, policy_id, comparison)
+        if result is None:
+            raise APIError(
+                status_code=404,
+                code="ECONOMIC_MEETING_NOT_FOUND",
+                message="未找到可用于对照的政治局经济会议。",
+            )
+        return result
 
     def policy_sentiment(self, category_id: int | None) -> PolicySentimentResult:
         categories = [

@@ -14,7 +14,7 @@ from policy_analysis.policies.models import Policy
 from policy_analysis.policies.schemas import PolicyQuery
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.models import PolicyCategory, Source
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
@@ -262,6 +262,34 @@ def test_refetch_falls_back_when_no_p_blocks(reclean_db) -> None:
         dirty = db.scalar(select(Policy).where(Policy.canonical_url.contains("/a.html")))
         assert dirty is not None
         assert dirty.content_text == EXPECTED_CLEAN  # flat fallback
+
+
+def test_refetch_does_not_replace_clean_body_with_html_entity_mojibake(reclean_db) -> None:
+    db_path, sessions = reclean_db
+    script = _load_script()
+    fetcher = _FakeFetcher(
+        {
+            URL_A: DETAIL_HTML_A,
+            URL_B: '<div id="detail"><p>已经损坏的正文&#65533;&#65533;不能覆盖保存的内容。</p></div>',
+        }
+    )
+
+    assert script.main(["--refetch", "--db", str(db_path)], fetcher=fetcher) == 0
+
+    assert _rows(sessions)[1][1] == EXPECTED_CLEAN
+
+
+def test_reclean_leaves_corrupted_stored_body_for_verified_repair(reclean_db, capsys) -> None:
+    db_path, sessions = reclean_db
+    script = _load_script()
+    corrupt_body = DIRTY_BODY + "损坏字符�"
+    with sessions.begin() as db:
+        db.execute(update(Policy).where(Policy.canonical_url == URL_A).values(content_text=corrupt_body))
+
+    assert script.main(["--db", str(db_path)]) == 0
+
+    assert _rows(sessions)[0][1] == corrupt_body
+    assert "repair_policy_encoding" in capsys.readouterr().out
 
 
 def test_refetch_dry_run_does_not_write(reclean_db, capsys: pytest.CaptureFixture[str]) -> None:

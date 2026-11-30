@@ -144,6 +144,72 @@ def test_fetch_text_sends_fixed_options_and_returns_original_body() -> None:
 
 
 @pytest.mark.parametrize(
+    ("original", "encoding", "artifact_content_type", "misdecoded_as"),
+    [
+        ('<meta charset="GBK"><p>新华社北京7月18日电，会议通过公报。</p>', "gbk", "text/html", "utf-8"),
+        (
+            '<?xml version="1.0" encoding="GB18030"?><rss><title>中央政治局召开会议</title></rss>',
+            "gb18030",
+            "application/rss+xml",
+            "utf-8",
+        ),
+        (
+            '<meta charset="gb2312"><p>新华社北京7月18日电，会议通过公报。</p>',
+            "utf-8",
+            "text/html; charset=gb2312",
+            "gb2312",
+        ),
+    ],
+)
+def test_fetch_text_recovers_corrupted_webfetch_body_from_original_artifact(
+    original: str,
+    encoding: str,
+    artifact_content_type: str,
+    misdecoded_as: str,
+) -> None:
+    raw = original.encode(encoding)
+    corrupted = raw.decode(misdecoded_as, errors="replace")
+    assert "\ufffd" in corrupted
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path))
+        assert request.headers["Authorization"] == f"Bearer {API_KEY}"
+        if request.method == "GET":
+            return httpx.Response(200, content=raw, headers={"content-type": artifact_content_type})
+        payload = _fetch_payload(body=corrupted)
+        if json.loads(request.content)["save_artifact"]:
+            payload["artifact_id"] = "art_available"
+        return httpx.Response(200, json=payload)
+
+    with _client(handler) as client:
+        assert client.fetch_text(FEED_URL) == original
+
+    assert requests == [
+        ("POST", "/v1/fetch"),
+        ("POST", "/v1/fetch"),
+        ("GET", "/v1/artifacts/art_available"),
+    ]
+
+
+def test_fetch_text_rejects_unrecoverable_replacement_characters() -> None:
+    corrupted = "<html><p>北京�7�18日</p></html>"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=corrupted.encode("utf-8"))
+        payload = _fetch_payload(body=corrupted)
+        if json.loads(request.content)["save_artifact"]:
+            payload["artifact_id"] = "art_broken"
+        return httpx.Response(200, json=payload)
+
+    with _client(handler) as client, pytest.raises(WebFetchClientError) as failure:
+        client.fetch_text(FEED_URL)
+
+    assert failure.value.code == "WEBFETCH_TEXT_ENCODING_INVALID"
+
+
+@pytest.mark.parametrize(
     ("status_code", "payload", "expected"),
     [
         (200, {"status": "ok"}, True),

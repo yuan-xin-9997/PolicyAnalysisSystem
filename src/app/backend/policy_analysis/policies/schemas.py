@@ -232,6 +232,89 @@ class PolicyUpsertResult(StrictModel):
     outcome: Literal["stored", "duplicate", "updated"]
 
 
+MAX_POLICY_NODE_PAGE_SIZE = 500
+POLICY_NODE_STATEMENT = (
+    "政策节点是离散标的：仅在政策事件发生时产生一个观测点，不存在按日或按周的连续观测值。"
+    "相邻节点之间的日期没有取值，不得按 0 或前值填充为连续时间序列；"
+    "按类别订阅时，每个类别各自构成一条离散事件序列。"
+)
+
+
+class PolicyNodeCategory(StrictModel):
+    """A policy category that can be subscribed as one discrete series."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+    node_count: int = Field(ge=0)
+
+
+class PolicyNodeSource(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    id: int = Field(ge=1)
+    code: str
+    name: str
+
+
+class PolicyNodeGapSummary(StrictModel):
+    """Spacing between consecutive nodes; null when fewer than two nodes exist."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    min_days: int | None = Field(default=None, ge=0)
+    max_days: int | None = Field(default=None, ge=0)
+    mean_days: float | None = Field(default=None, ge=0)
+
+
+class PolicyNodeSeries(StrictModel):
+    """Machine-readable declaration of the discrete event contract."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    kind: Literal["discrete_event"] = "discrete_event"
+    regular: Literal[False] = False
+    frequency: Literal["irregular"] = "irregular"
+    observation_unit: Literal["policy_event"] = "policy_event"
+    observation_schedule: Literal["event_driven"] = "event_driven"
+    statement: str = POLICY_NODE_STATEMENT
+    category: PolicyNodeCategory | None
+    node_count: int = Field(ge=0)
+    first_occurred_on: date | None
+    last_occurred_on: date | None
+    gap_days: PolicyNodeGapSummary
+
+
+class PolicyNodeItem(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    policy_id: int = Field(ge=1)
+    occurred_on: date
+    title: str
+    canonical_url: str
+    publisher: str
+    published_at: datetime
+    updated_at: datetime
+    days_since_previous: int | None = Field(default=None, ge=0)
+    category: PolicyReferenceRead
+    source: PolicyNodeSource
+
+
+class PolicyNodeFeed(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    generated_at: datetime
+    series: PolicyNodeSeries
+    categories: list[PolicyNodeCategory]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1)
+    page_size: int = Field(ge=1, le=MAX_POLICY_NODE_PAGE_SIZE)
+    has_more: bool
+    items: list[PolicyNodeItem]
+
+
 def _is_unsafe_metadata_character(character: str) -> bool:
     return unicodedata.category(character) in {"Cc", "Cf"}
 

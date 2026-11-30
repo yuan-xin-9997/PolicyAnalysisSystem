@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -12,10 +12,12 @@ from policy_analysis.auth.permissions import PageCode, require_page
 from policy_analysis.auth.service import PublicUser
 from policy_analysis.core.errors import APIError
 from policy_analysis.policies.schemas import (
+    MAX_POLICY_NODE_PAGE_SIZE,
     MAX_POLICY_PAGE,
     MAX_POLICY_PAGE_SIZE,
     PolicyDetail,
     PolicyFilterOptions,
+    PolicyNodeFeed,
     PolicyPage,
     PolicyQuery,
     PolicyTimeline,
@@ -25,6 +27,16 @@ from policy_analysis.policies.service import PolicyService
 router = APIRouter(prefix="/api/v1/policies", tags=["policies"])
 PositiveIdPath = Annotated[int, Path(ge=1)]
 require_policies_page = require_page(PageCode.POLICIES)
+_NODE_QUERY_PARAMETERS = {
+    "category_id",
+    "category_code",
+    "occurred_from",
+    "occurred_to",
+    "updated_since",
+    "page",
+    "page_size",
+    "order",
+}
 _LIST_QUERY_PARAMETERS = {
     "keyword",
     "full_text",
@@ -112,6 +124,35 @@ def get_policy_timeline(
 ) -> PolicyTimeline:
     _validate_query_keys(request, set())
     return service.timeline()
+
+
+@router.get("/nodes", response_model=PolicyNodeFeed)
+def list_policy_nodes(
+    request: Request,
+    category_id: Annotated[int | None, Query(ge=1)] = None,
+    category_code: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    occurred_from: Annotated[date | None, Query()] = None,
+    occurred_to: Annotated[date | None, Query()] = None,
+    updated_since: Annotated[datetime | None, Query()] = None,
+    page: Annotated[int, Query(ge=1, le=MAX_POLICY_PAGE)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_POLICY_NODE_PAGE_SIZE)] = 100,
+    order: Annotated[Literal["asc", "desc"], Query()] = "asc",
+    _user: PublicUser = Depends(require_policies_page),
+    service: PolicyService = Depends(get_policy_service),
+) -> PolicyNodeFeed:
+    """Discrete policy events; there is no observation on days without an event."""
+
+    _validate_query_keys(request, _NODE_QUERY_PARAMETERS)
+    return service.policy_nodes(
+        category_id=category_id,
+        category_code=category_code,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
+        updated_since=updated_since,
+        page=page,
+        page_size=page_size,
+        order=order,
+    )
 
 
 @router.get("/{policy_id}", response_model=PolicyDetail)

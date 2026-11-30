@@ -19,12 +19,15 @@ from policy_analysis.auth.service import AuthService, UserSyncService
 from policy_analysis.core.database import build_engine, session_factory
 from policy_analysis.core.settings import AppSettings
 from policy_analysis.main import create_app
+from policy_analysis.policies.models import Policy
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
     _DEFAULT_ALLOWED_DOMAINS,
     CSRC_PARTY_COMMITTEE_SPEC,
     FINANCE_COUNCIL_SPEC,
+    PLENUM_OFFICIAL_ARCHIVE_SPEC,
+    PLENUM_PEOPLE_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     bootstrap_default_catalog,
     load_seed_manifest,
@@ -236,6 +239,8 @@ def test_default_startup_bootstraps_all_default_scenarios(
         response = client.get("/api/v1/collection-rules")
         assert response.status_code == 200
         assert sorted(item["name"] for item in response.json()) == [
+            "中国共产党中央委员会公报",
+            "中国共产党中央委员会公报（官方档案）",
             "中国证监会党委会会议",
             "中央政治局会议",
             "中央财经委员会会议",
@@ -255,6 +260,9 @@ def test_default_startup_bootstraps_all_default_scenarios(
             csrc_category = database.scalar(
                 select(PolicyCategory).where(PolicyCategory.code == "csrc_party_committee_meeting")
             )
+            plenum_category = database.scalar(
+                select(PolicyCategory).where(PolicyCategory.code == "central_committee_plenum")
+            )
             source = database.scalar(select(Source).where(Source.code == "xinhua"))
             csrc_source = database.scalar(select(Source).where(Source.code == "csrc"))
             politburo_rule = database.scalar(
@@ -269,10 +277,19 @@ def test_default_startup_bootstraps_all_default_scenarios(
             csrc_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "中国证监会党委会会议")
             )
+            plenum_people_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中国共产党中央委员会公报")
+            )
+            plenum_archive_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中国共产党中央委员会公报（官方档案）")
+            )
+            plenum_source = database.scalar(select(Source).where(Source.code == "people"))
+            archive_source = database.scalar(select(Source).where(Source.code == "official_plenum_archive"))
             assert politburo_category is not None
             assert finance_category is not None
             assert state_council_category is not None
             assert csrc_category is not None
+            assert plenum_category is not None
             assert source is not None
             assert source.name == "新华网"
             assert csrc_source is not None
@@ -313,6 +330,22 @@ def test_default_startup_bootstraps_all_default_scenarios(
                 "证监会召开党委",
             ]
             assert json.loads(csrc_rule.discovery_config_json)["channel_fetch_mode"] == "http"
+            assert plenum_people_rule is not None
+            assert plenum_archive_rule is not None
+            assert plenum_people_rule.category_id == plenum_category.id
+            assert plenum_archive_rule.category_id == plenum_category.id
+            assert plenum_source is not None
+            assert plenum_source.adapter_type == "xinhua"
+            assert archive_source is not None
+            assert archive_source.adapter_type == "xinhua"
+            assert plenum_people_rule.trigger_mode == "manual"
+            assert plenum_archive_rule.trigger_mode == "manual"
+            assert json.loads(plenum_people_rule.discovery_config_json) == {
+                "rss_urls": [],
+                "channel_urls": [],
+                "seed_only": True,
+            }
+            assert json.loads(plenum_people_rule.include_keywords_json) == ["全体会议公报"]
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == politburo_rule.id)
             ) == len(load_seed_manifest())
@@ -328,9 +361,15 @@ def test_default_startup_bootstraps_all_default_scenarios(
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == csrc_rule.id)
             ) == len(load_seed_manifest(spec=CSRC_PARTY_COMMITTEE_SPEC))
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == plenum_people_rule.id)
+            ) == len(load_seed_manifest(spec=PLENUM_PEOPLE_SPEC))
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == plenum_archive_rule.id)
+            ) == len(load_seed_manifest(spec=PLENUM_OFFICIAL_ARCHIVE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 4
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 6
 
 
 def test_csrc_manifest_contains_target_article_and_ten_year_history() -> None:
@@ -370,6 +409,8 @@ def test_bootstrap_merges_default_domains_into_existing_source(
         "finance_council",
         "state_council_executive",
         "csrc_party_committee",
+        "central_plenum_people",
+        "central_plenum_official_archive",
     }
     with database_sessions() as database:
         source = database.scalar(select(Source).where(Source.code == "xinhua"))
@@ -385,6 +426,60 @@ def test_bootstrap_merges_default_domains_into_existing_source(
             select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == finance_rule.id)
         )
         assert seed_count == len(load_seed_manifest(spec=FINANCE_COUNCIL_SPEC))
+
+
+def test_bootstrap_reuses_site_created_plenum_category_and_normalizes_code(database_sessions) -> None:
+    with database_sessions.begin() as database:
+        source = Source(
+            code="legacy-plenum",
+            name="遗留来源",
+            organization="遗留机构",
+            base_url="https://example.test/",
+            adapter_type="xinhua",
+            allowed_domains_json='["example.test"]',
+            is_active=True,
+        )
+        category = PolicyCategory(
+            code="custom_deadbeef",
+            name="中国共产党中央委员会公报",
+            is_active=True,
+        )
+        database.add_all([source, category])
+        database.flush()
+        content = "已入库的全会公报正文"
+        database.add(
+            Policy(
+                source_id=source.id,
+                category_id=category.id,
+                title="中国共产党第二十届中央委员会第五次全体会议公报",
+                canonical_url="https://example.test/plenum.html",
+                publisher="新华社",
+                occurred_on=date(2026, 10, 29),
+                published_at=datetime(2026, 10, 29, 8, tzinfo=UTC),
+                content_text=content,
+                content_hash=hashlib.sha256(content.encode()).hexdigest(),
+                webfetch_artifact_id="artifact-legacy",
+                first_crawled_at=datetime(2026, 10, 30, tzinfo=UTC),
+                last_crawled_at=datetime(2026, 10, 30, tzinfo=UTC),
+            )
+        )
+        legacy_category_id = category.id
+
+    results = bootstrap_default_catalog(database_sessions)
+
+    assert results["central_plenum_people"].inserted == len(load_seed_manifest(spec=PLENUM_PEOPLE_SPEC))
+    with database_sessions() as database:
+        categories = list(
+            database.scalars(select(PolicyCategory).where(PolicyCategory.name == "中国共产党中央委员会公报"))
+        )
+        assert len(categories) == 1
+        assert categories[0].id == legacy_category_id
+        assert categories[0].code == "central_committee_plenum"
+        policy = database.scalar(
+            select(Policy).where(Policy.canonical_url == "https://example.test/plenum.html")
+        )
+        assert policy is not None
+        assert policy.category_id == legacy_category_id
 
 
 def test_runtime_migration_serializes_concurrent_upgrades_of_same_database(tmp_path: Path) -> None:

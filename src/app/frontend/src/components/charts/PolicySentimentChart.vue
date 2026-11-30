@@ -7,12 +7,21 @@ import { formatBeijingDate } from '../../utils/time'
 import BaseChart from './BaseChart.vue'
 
 const props = defineProps<{ items: PolicySentimentPoint[] }>()
-const emit = defineEmits<{ openPolicy: [policyId: number] }>()
+const emit = defineEmits<{
+  openPolicy: [policyId: number]
+  selectPolicy: [policyId: number]
+}>()
 let chartInstance: ECharts | null = null
 
 function bindChart(chart: ECharts): void {
   chartInstance = chart
+  chart.on('click', onClick)
   chart.on('dblclick', onDoubleClick)
+}
+
+function onClick(params: unknown): void {
+  const data = (params as { data?: ScatterData }).data
+  if (data?.policy) emit('selectPolicy', data.policy.policy_id)
 }
 
 function onDoubleClick(params: unknown): void {
@@ -21,6 +30,7 @@ function onDoubleClick(params: unknown): void {
 }
 
 onBeforeUnmount(() => {
+  chartInstance?.off('click', onClick)
   chartInstance?.off('dblclick', onDoubleClick)
   chartInstance = null
 })

@@ -24,6 +24,34 @@ class PolicyRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class PolicyNodeRecord:
+    policy_id: int
+    occurred_on: _date
+    previous_on: _date | None
+    title: str
+    canonical_url: str
+    publisher: str
+    published_at: datetime
+    updated_at: datetime
+    category_id: int
+    category_code: str
+    category_name: str
+    source_id: int
+    source_code: str
+    source_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyNodeStats:
+    total: int
+    first_occurred_on: _date | None
+    last_occurred_on: _date | None
+    min_gap_days: int | None
+    max_gap_days: int | None
+    mean_gap_days: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class PolicyTimelineRecord:
     id: int
     title: str
@@ -150,6 +178,127 @@ class PolicyRepository:
             ],
             total,
         )
+
+    def node_categories(self) -> list[dict[str, object]]:
+        """Return active categories that currently have visible policies."""
+
+        rows = self._session.execute(
+            select(
+                PolicyCategory.id,
+                PolicyCategory.code,
+                PolicyCategory.name,
+                func.count(Policy.id),
+            )
+            .join(Policy, Policy.category_id == PolicyCategory.id)
+            .where(Policy.merged_into_policy_id.is_(None))
+            .where(PolicyCategory.is_active.is_(True))
+            .group_by(PolicyCategory.id, PolicyCategory.code, PolicyCategory.name)
+            .order_by(PolicyCategory.name, PolicyCategory.id)
+        ).all()
+        return [{"id": row[0], "code": row[1], "name": row[2], "node_count": row[3]} for row in rows]
+
+    def policy_nodes(
+        self,
+        *,
+        category_id: int | None,
+        occurred_from: _date | None,
+        occurred_to: _date | None,
+        updated_since: datetime | None,
+        page: int,
+        page_size: int,
+        order: str,
+    ) -> tuple[list[PolicyNodeRecord], PolicyNodeStats]:
+        """Return discrete policy events and their spacing within each category.
+
+        The window function partitions by category so ``days_since_previous``
+        never bridges two unrelated series. Absent days have no row at all;
+        this endpoint never generates zero-filled observations.
+        """
+
+        occurred_on = func.coalesce(Policy.occurred_on, func.date(Policy.published_at, "+8 hours"))
+        previous_on = func.lag(occurred_on).over(
+            partition_by=Policy.category_id,
+            order_by=(occurred_on.asc(), Policy.id.asc()),
+        )
+        conditions: list[object] = [Policy.merged_into_policy_id.is_(None)]
+        if category_id is not None:
+            conditions.append(Policy.category_id == category_id)
+        if occurred_from is not None:
+            conditions.append(occurred_on >= occurred_from)
+        if occurred_to is not None:
+            conditions.append(occurred_on <= occurred_to)
+        if updated_since is not None:
+            conditions.append(Policy.updated_at >= updated_since)
+
+        events = (
+            select(
+                Policy.id.label("policy_id"),
+                occurred_on.label("occurred_on"),
+                previous_on.label("previous_on"),
+                Policy.title.label("title"),
+                Policy.canonical_url.label("canonical_url"),
+                Policy.publisher.label("publisher"),
+                Policy.published_at.label("published_at"),
+                Policy.updated_at.label("updated_at"),
+                PolicyCategory.id.label("category_id"),
+                PolicyCategory.code.label("category_code"),
+                PolicyCategory.name.label("category_name"),
+                Source.id.label("source_id"),
+                Source.code.label("source_code"),
+                Source.name.label("source_name"),
+            )
+            .join(Source, Source.id == Policy.source_id)
+            .join(PolicyCategory, PolicyCategory.id == Policy.category_id)
+            .where(*conditions)
+            .subquery()
+        )
+        gap_days = func.julianday(events.c.occurred_on) - func.julianday(events.c.previous_on)
+        summary = self._session.execute(
+            select(
+                func.count(events.c.policy_id),
+                func.min(events.c.occurred_on),
+                func.max(events.c.occurred_on),
+                func.min(gap_days),
+                func.max(gap_days),
+                func.avg(gap_days),
+            )
+        ).one()
+        ordering = (
+            (events.c.occurred_on.desc(), events.c.policy_id.desc())
+            if order == "desc"
+            else (events.c.occurred_on.asc(), events.c.policy_id.asc())
+        )
+        rows = self._session.execute(
+            select(events).order_by(*ordering).offset((page - 1) * page_size).limit(page_size)
+        ).all()
+        records = [
+            PolicyNodeRecord(
+                policy_id=row.policy_id,
+                occurred_on=_node_date(row.occurred_on),
+                previous_on=_node_date(row.previous_on) if row.previous_on is not None else None,
+                title=row.title,
+                canonical_url=row.canonical_url,
+                publisher=row.publisher,
+                published_at=row.published_at,
+                updated_at=row.updated_at,
+                category_id=row.category_id,
+                category_code=row.category_code,
+                category_name=row.category_name,
+                source_id=row.source_id,
+                source_code=row.source_code,
+                source_name=row.source_name,
+            )
+            for row in rows
+        ]
+        stats = PolicyNodeStats(
+            total=int(summary[0] or 0),
+            first_occurred_on=_node_date(summary[1]) if summary[1] is not None else None,
+            last_occurred_on=_node_date(summary[2]) if summary[2] is not None else None,
+            min_gap_days=_node_days(summary[3]),
+            max_gap_days=_node_days(summary[4]),
+            mean_gap_days=round(float(summary[5]), 2) if summary[5] is not None else None,
+        )
+        return records, stats
 
     def timeline(self, limit: int) -> tuple[list[PolicyTimelineRecord], int]:
         """Return lightweight, date-ordered points for the policy timeline."""
@@ -294,3 +443,15 @@ def _sort_expressions(query: PolicyQuery) -> tuple[object, object]:
     }[query.sort_by]
     direction = "asc" if query.sort_order == "asc" else "desc"
     return getattr(sort_column, direction)(), getattr(Policy.id, direction)()
+
+
+def _node_date(value: object) -> _date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, _date):
+        return value
+    return _date.fromisoformat(str(value))
+
+
+def _node_days(value: object) -> int | None:
+    return None if value is None else int(round(float(value)))

@@ -28,6 +28,11 @@ describe('政策情绪图交互', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((input: string | URL | Request) => {
+        if (String(input).includes('/analysis/meeting-wording')) {
+          return Promise.resolve(jsonResponse({
+            status: 'no_meetings', meetings: [], current: null, baseline: null, topics: [],
+          }))
+        }
         if (String(input).includes('/analysis/sentiment-keywords')) {
           return Promise.resolve(jsonResponse({ defaults: { development_keywords: ['发展'], security_keywords: ['安全'] }, categories: [] }))
         }

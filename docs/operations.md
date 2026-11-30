@@ -6,7 +6,7 @@
 
 登录后从侧栏 **系统管理 > AI 接入** 进入 `/settings/ai-access`。所有已登录用户可创建和分页管理自己的凭据，选择本人拥有的权限和有效期；完整密钥仅创建后显示一次，支持复制及确认撤销。普通用户不能创建管理员范围的凭据，也不能管理他人凭据。页面展示当前部署环境地址、真实工具清单和客户端兼容说明，不需要手工提取 Cookie 或 CSRF Token。
 
-系统提供独立 Bearer 凭据访问现有 `/api/v1` 核心业务 API，并提供官方 Python MCP SDK 的 `/mcp/` Streamable HTTP 服务，共 21 个政策、采集及分析工具。MCP 使用 OAuth client_credentials 机器扩展及短期、绑定 resource 的令牌；网页登录和现有权限继续有效。
+系统提供独立 Bearer 凭据访问现有 `/api/v1` 核心业务 API，并提供官方 Python MCP SDK 的 `/mcp/` Streamable HTTP 服务，共 23 个政策、采集及分析工具。MCP 使用 OAuth client_credentials 机器扩展及短期、绑定 resource 的令牌；网页登录和现有权限继续有效。
 
 完整地址、凭据创建/撤销、scope、OpenAPI、客户端示例、工具清单、限流/幂等/审计、部署备份与迁移回滚见 [AI 接入文档](ai-integration.md)。实际开发、测试与部署状态见 [交付状态](ai-delivery-status.md)。不声明支持尚未实现的交互式 OAuth 客户端。
 
@@ -161,6 +161,8 @@ npm --prefix src/app/frontend run test:e2e
 - 页面内展示任务状态与历史分析任务列表，所有时间以北京时间显示。
 - 页面顶部提供「政策用词情绪」图：按所选政策类别提取可见政策的标题与正文，横轴为发生时间，纵轴为 -100（安全）到 +100（发展）的用词得分；发展词与安全词按出现次数计分，±15 以内为均衡；同类政策按发生时间连线，悬停点可查看词频依据，双击圆点打开政策详情；
 - 管理员可在情绪图下方按政策类别编辑发展词和安全词；保存后该类别立即按新词表重算，其他类别继续使用系统默认词表；「恢复系统默认」删除该类别自定义配置；类别配置版本号随保存/恢复递增，外部增量同步可据此判断是否重拉；
+- 系统默认词表采用长词优先的非重叠匹配。「稳定预期」「扩大内需」计入发展，「系统性风险」「风险外溢」计入安全。类别自定义词表沿用逐词计数；
+- 情绪图下方的「会议措辞对照」可选中央政治局经济会议，按上年同期或上一场同类会议对照。展示议题和核心词的次数、每千汉字次数、差值与通稿链接，成对原句标出措辞变化。临时经济会议单独标记，基准缺失或正文不足时显示对应状态；
 - 勾选至少两篇不同政策后，可点击「文本特征比较」异步生成文本特征比较报告；报告包含政策概览、共同关注点、核心关键词，以及全部两两组合的文本特征相似度、共同关键词和各自独有关键词；
 - 文本特征比较报告与任务一同持久化，可从历史分析任务中再次查看。
 
@@ -170,10 +172,12 @@ npm --prefix src/app/frontend run test:e2e
 - `POST /api/v1/analysis/comparison-tasks`：选择至少两篇不同政策创建差异比对任务；
 - `GET /api/v1/analysis/tasks/{task_id}/comparison-report`：查询已完成任务的结构化文本特征比较报告；
 - `GET /api/v1/analysis/sentiment?category_id=...`：按类别返回政策用词情绪点、词频依据和可选类别列表；
+- `GET /api/v1/analysis/meeting-wording?policy_id=...&comparison=year_over_year|previous`：只读会议措辞对照，省略政策 ID 时选择最新有经济议程正文的会议；
 - `GET /api/v1/analysis/sentiment-keywords`：返回系统默认词表、每个类别的生效词表、是否自定义及类别版本；
 - `PUT /api/v1/analysis/sentiment-keywords/{category_id}`：管理员保存类别自定义词表；
 - `DELETE /api/v1/analysis/sentiment-keywords/{category_id}`：管理员恢复类别默认词表；
 - `GET /api/v1/analysis/policy-sentiment`：面向外部系统的只读情绪数据接口，支持分页、类别/发生时间/更新时间过滤；认证与字段说明见 [政策用词情绪数据接口](integration-policy-sentiment.md)；
+- `GET /api/v1/policies/nodes`：面向外部系统的只读政策节点接口，按类别返回离散事件的发生时间、标题和原文链接，并声明非每日/每周连续的离散形态；使用 `policies:read` scope，说明见 [政策节点（离散标的）数据接口](integration-policy-nodes.md)；
 - `GET /api/v1/analysis/tasks`：历史任务分页列表；
 - `GET /api/v1/analysis/tasks/{task_id}`：任务状态详情；
 - `GET /api/v1/analysis/tasks/{task_id}/words?top=50&sort_by=frequency|tfidf`：聚合词频结果；
@@ -182,7 +186,27 @@ npm --prefix src/app/frontend run test:e2e
 
 分析任务在独立线程池执行（`analysis.max_workers` 可配，默认 1），与采集任务解耦；单次任务政策数上限 `analysis.max_policies_per_task`（默认 100）。配置项见 `src/config/app.json` 的 `analysis` 节。
 
+## 政策节点接口
+
+`GET /api/v1/policies/nodes` 把每个可见政策视为一个事件节点，按 `occurred_on` 排序。响应中的 `series.kind=discrete_event`、`series.regular=false`、`series.frequency=irregular` 与 `series.statement` 共同声明：只有事件发生时才有观测，两个节点之间没有 0 值或前值；每个政策类别各自构成一条独立序列。`days_since_previous` 与 `series.gap_days` 给出事件间隔，方便外部系统检查密度。中央全会序列的类别代码为 `central_committee_plenum`。
+
+默认采集场景中的「中国共产党中央委员会公报」导入十六大以来 33 次全会公报的种子清单。该规则使用 `seed_only`，不配置 RSS/栏目发现入口；采集时只处理种子清单中的已核验 URL。归档页面通过公报正文中的「（YYYY年M月D日……通过）」确定事件日期，因此页面转载时间不会影响节点日期。
+
 ## 政策采集后端
+
+### 正文编码与存量盘点
+
+网页正文出现集中替换字符时，采集会尝试读取 WebFetch 存档的原始字节，按网页声明恢复中文。段落版本仍损坏时使用可读的提取正文。两个版本均损坏时记录 `ARTICLE_TEXT_ENCODING_INVALID`，保留该政策已入库的数据。
+
+在部署目录运行以下命令。先用只读模式盘点并预览恢复来源，再用有数据库写权限的部署账号应用。应用前使用 SQLite 一致性备份。命令读取现有配置和 `service.env`。
+
+```bash
+.venv/bin/python -m scripts.repair_policy_encoding
+.venv/bin/python -m scripts.repair_policy_encoding --refetch
+.venv/bin/python -m scripts.repair_policy_encoding --refetch --apply
+```
+
+也可用 `--policy-id` 限定单篇。修复正文时保留旧版本以供审计，更新正文哈希和增量同步时间，全文检索索引由 SQLite 触发器更新。输出中的 `analysis_task_ids` 可用于核对受影响的存量分析任务。
 
 采集后端通过 WebFetch 服务获取 RSS、栏目页面和文章正文。运行前需要配置：
 

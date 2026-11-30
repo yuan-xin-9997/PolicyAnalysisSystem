@@ -459,3 +459,19 @@ def test_bootstrap_default_source_allowed_domains_covers_news_people_cctv() -> N
     assert "xinhuanet.com" in _DEFAULT_ALLOWED_DOMAINS
     assert "people.com.cn" in _DEFAULT_ALLOWED_DOMAINS
     assert "cctv.com" in _DEFAULT_ALLOWED_DOMAINS
+
+
+def test_plenum_manifests_cover_each_published_session_once() -> None:
+    import re
+
+    scenarios = [spec for spec in seed_bootstrap.DEFAULT_SCENARIOS if spec.key.startswith("central_plenum")]
+    entries = [entry for spec in scenarios for entry in load_seed_manifest(spec=spec)]
+    pattern = re.compile(r"第(十六|十七|十八|十九|二十)届中央委员会第([一二三四五六七])次全体会议公报")
+    meetings = [pattern.search(entry.expected_title).groups() for entry in entries]
+
+    assert Counter(meetings) == Counter(
+        (term, session)
+        for term, count in (("十六", 7), ("十七", 7), ("十八", 7), ("十九", 7), ("二十", 5))
+        for session in "一二三四五六七"[:count]
+    )
+    assert all(entry.is_verified for entry in entries)

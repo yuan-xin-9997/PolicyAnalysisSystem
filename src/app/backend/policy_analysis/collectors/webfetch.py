@@ -25,10 +25,12 @@ from pydantic import (
 )
 
 from policy_analysis.collectors.base import ExtractedArticle, WebFetchClientError
+from policy_analysis.collectors.encoding import decode_document, has_corrupted_text
 
 logger = logging.getLogger(__name__)
 
 _SAFE_UPSTREAM_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+_ARTIFACT_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 _CONTRACT_MESSAGE = "WebFetch 返回数据不符合约定。"
 _UNAVAILABLE_MESSAGE = "WebFetch 服务暂时不可用。"
 _REQUEST_FAILED_MESSAGE = "WebFetch 请求失败。"
@@ -178,7 +180,8 @@ class WebFetchClient:
         self._client.close()
 
     def extract_article(self, url: str) -> ExtractedArticle:
-        response = self._post_with_retries(
+        response = self._request_with_retries(
+            "POST",
             "v1/extract",
             {
                 "url": url,
@@ -206,16 +209,34 @@ class WebFetchClient:
         ``mode`` 透传给 WebFetch 的抓取策略（auto/http/browser）；
         ``http_fallback`` 在 browser 渲染失败时回退 HTTP 抓取静态骨架。
         """
-        response = self._post_with_retries(
-            "v1/fetch",
-            {
-                "url": url,
-                "mode": mode,
-                "save_artifact": False,
-                "http_fallback": http_fallback,
-            },
-        )
-        return _validated_model(_FetchResponse, response).body
+        request = {
+            "url": url,
+            "mode": mode,
+            "save_artifact": False,
+            "http_fallback": http_fallback,
+        }
+        payload = _validated_model(_FetchResponse, self._request_with_retries("POST", "v1/fetch", request))
+        if not has_corrupted_text(payload.body):
+            return payload.body
+
+        # The fetch endpoint's JSON body can already have discarded bytes
+        # when the page declared its charset only in the HTML or XML.
+        if not payload.artifact_id:
+            saved = self._request_with_retries("POST", "v1/fetch", {**request, "save_artifact": True})
+            payload = _validated_model(_FetchResponse, saved)
+        if not payload.artifact_id:
+            raise _text_encoding_error()
+        return self.fetch_artifact_text(payload.artifact_id)
+
+    def fetch_artifact_text(self, artifact_id: str) -> str:
+        """Read and decode the original response bytes saved by WebFetch."""
+        if not _ARTIFACT_ID.fullmatch(artifact_id):
+            raise _contract_error()
+        response = self._request_with_retries("GET", f"v1/artifacts/{artifact_id}")
+        try:
+            return decode_document(response.content, response.headers.get("content-type", ""))
+        except ValueError:
+            raise _text_encoding_error() from None
 
     def ready(self) -> bool:
         try:
@@ -227,10 +248,16 @@ class WebFetchClient:
             return False
         return isinstance(payload, dict) and payload.get("status") == "ok"
 
-    def _post_with_retries(self, path: str, payload: dict[str, object]) -> httpx.Response:
+    def _request_with_retries(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        payload: dict[str, object] | None = None,
+    ) -> httpx.Response:
         for attempt in range(1, self._max_attempts + 1):
             try:
-                response = self._client.post(
+                response = self._client.request(
+                    method,
                     path,
                     json=payload,
                     headers={"Authorization": f"Bearer {self._api_key}"},
@@ -349,6 +376,14 @@ def _unavailable_error() -> WebFetchClientError:
         code="WEBFETCH_UNAVAILABLE",
         message=_UNAVAILABLE_MESSAGE,
         retryable=True,
+    )
+
+
+def _text_encoding_error() -> WebFetchClientError:
+    return WebFetchClientError(
+        code="WEBFETCH_TEXT_ENCODING_INVALID",
+        message="网页文字编码异常，无法读取原始正文。",
+        retryable=False,
     )
 
 

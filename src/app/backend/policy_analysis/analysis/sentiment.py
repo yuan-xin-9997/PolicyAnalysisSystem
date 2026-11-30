@@ -7,6 +7,9 @@ an LLM judgment and does not attempt to infer intent beyond the words present.
 
 from __future__ import annotations
 
+import re
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 DEVELOPMENT_KEYWORDS: tuple[str, ...] = (
@@ -48,6 +51,17 @@ DEVELOPMENT_KEYWORDS: tuple[str, ...] = (
     "活力",
     "竞争力",
     "新质生产力",
+    "稳增长",
+    "扩大内需",
+    "提振消费",
+    "扩大有效投资",
+    "稳定预期",
+    "稳外贸",
+    "稳外资",
+    "统一大市场",
+    "高水平开放",
+    "专精特新",
+    "止跌回稳",
 )
 
 SECURITY_KEYWORDS: tuple[str, ...] = (
@@ -56,7 +70,6 @@ SECURITY_KEYWORDS: tuple[str, ...] = (
     "防范",
     "化解",
     "监管",
-    "稳定",
     "底线",
     "防控",
     "隐患",
@@ -84,22 +97,40 @@ SECURITY_KEYWORDS: tuple[str, ...] = (
     "整治",
     "执法",
     "司法",
+    "系统性风险",
+    "风险外溢",
+    "风险隐患",
+    "存量风险",
+    "增量风险",
+    "地方债务",
+    "隐性债务",
+    "金融稳定",
+    "社会稳定",
+    "社会大局稳定",
+    "安全生产",
+    "保交房",
 )
 
 SENTIMENT_DEVELOPMENT = "发展"
 SENTIMENT_SECURITY = "安全"
 SENTIMENT_BALANCED = "均衡"
 MODEL_NAME = "development-security-word"
-MODEL_VERSION = 1
+MODEL_VERSION = 2
 MODEL_DESCRIPTION = (
-    "按政策标题与正文统计发展类和安全类词频，得分=(发展词-安全词)/(发展词+安全词)×100；"
-    "正值偏向发展，负值偏向安全，±15 以内为均衡。"
+    "按政策标题与正文统计发展类和安全类词频；默认词表优先匹配较长短语，同一处文字只计一次，"
+    "得分=(发展词-安全词)/(发展词+安全词)×100；正值偏向发展，负值偏向安全，±15 以内为均衡。"
 )
 
 # A 15-point dead band prevents one incidental keyword from labelling a long
 # document as a development or security policy.
 LABEL_THRESHOLD = 15.0
 TOP_TERMS = 5
+DEFAULT_TERM_PATTERN = re.compile(
+    "|".join(
+        re.escape(term)
+        for term in sorted(set(DEVELOPMENT_KEYWORDS + SECURITY_KEYWORDS), key=lambda term: (-len(term), term))
+    )
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,14 +159,16 @@ def analyze_sentiment(
     """Score policy wording from -100 (security) to +100 (development)."""
 
     text = f"{title}\n{content}" if title else content
-    development = _terms(
-        DEVELOPMENT_KEYWORDS if development_keywords is None else development_keywords,
-        text,
-    )
-    security = _terms(
-        SECURITY_KEYWORDS if security_keywords is None else security_keywords,
-        text,
-    )
+    if development_keywords is None and security_keywords is None:
+        counts = Counter(DEFAULT_TERM_PATTERN.findall(text))
+        development = _terms(DEVELOPMENT_KEYWORDS, counts.__getitem__)
+        security = _terms(SECURITY_KEYWORDS, counts.__getitem__)
+    else:
+        development = _terms(
+            DEVELOPMENT_KEYWORDS if development_keywords is None else development_keywords,
+            text.count,
+        )
+        security = _terms(SECURITY_KEYWORDS if security_keywords is None else security_keywords, text.count)
     development_count = sum(item.count for item in development)
     security_count = sum(item.count for item in security)
     total = development_count + security_count
@@ -156,8 +189,8 @@ def analyze_sentiment(
     )
 
 
-def _terms(keywords: tuple[str, ...], text: str) -> tuple[SentimentTerm, ...]:
-    items = [SentimentTerm(term=term, count=count) for term in keywords if (count := text.count(term)) > 0]
+def _terms(keywords: tuple[str, ...], count_term: Callable[[str], int]) -> tuple[SentimentTerm, ...]:
+    items = [SentimentTerm(term=term, count=count) for term in keywords if (count := count_term(term)) > 0]
     items.sort(key=lambda item: (-item.count, item.term))
     return tuple(items)
 
