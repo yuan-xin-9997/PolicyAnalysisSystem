@@ -21,6 +21,8 @@
 
 ![文本特征比较报告](docs/images/comparison-demo.png)
 
+![会议措辞对照](docs/images/meeting-wording.png)
+
 ## 最短本地体验（离线样本）
 
 需要 Python 3.12、Node.js `^20.19.0 || >=22.12.0` 和 npm。在仓库根目录执行；不需要 WebFetch 或大模型密钥。三份演示正文为原创 MIT 授权的虚构文本，不是真实政策。
