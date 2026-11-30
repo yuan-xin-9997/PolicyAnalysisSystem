@@ -42,6 +42,63 @@ function timelineResponse(overrides: object = {}) {
   }
 }
 
+function nodeFeedResponse() {
+  return {
+    generated_at: '2026-11-30T00:00:00Z',
+    series: {
+      kind: 'discrete_event',
+      regular: false,
+      frequency: 'irregular',
+      observation_unit: 'policy_event',
+      observation_schedule: 'event_driven',
+      statement: '政策节点是离散标的。',
+      category: null,
+      node_count: 2,
+      first_occurred_on: '2022-10-23',
+      last_occurred_on: '2026-10-29',
+      gap_days: { min_days: 1450, max_days: 1450, mean_days: 1450 },
+    },
+    categories: [
+      {
+        id: 3,
+        code: 'central_committee_plenum',
+        name: '中国共产党中央委员会公报',
+        node_count: 2,
+      },
+    ],
+    total: 2,
+    page: 1,
+    page_size: 500,
+    has_more: false,
+    items: [
+      {
+        policy_id: 71,
+        occurred_on: '2022-10-23',
+        title: '中国共产党第二十届中央委员会第一次全体会议公报',
+        canonical_url: 'https://cpc.people.com.cn/plenum/1.html',
+        publisher: '新华社',
+        published_at: '2022-10-22T16:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+        days_since_previous: null,
+        category: { id: 3, code: 'central_committee_plenum', name: '中国共产党中央委员会公报' },
+        source: { id: 2, code: 'people', name: '人民网' },
+      },
+      {
+        policy_id: 75,
+        occurred_on: '2026-10-29',
+        title: '中国共产党第二十届中央委员会第五次全体会议公报',
+        canonical_url: 'https://www.news.cn/plenum/5.html',
+        publisher: '新华社',
+        published_at: '2026-10-29T02:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+        days_since_previous: 1467,
+        category: { id: 3, code: 'central_committee_plenum', name: '中国共产党中央委员会公报' },
+        source: { id: 1, code: 'xinhua', name: '新华网' },
+      },
+    ],
+  }
+}
+
 async function renderGraph() {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -101,6 +158,34 @@ describe('政策图谱', () => {
     await fireEvent.click(screen.getByRole('button', { name: '全选' }))
 
     expect(screen.getAllByTestId('timeline-point')).toHaveLength(3)
+  })
+
+  it('可在政策图谱与政策时间轴两个标签间切换', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url = String(input)
+      if (url.includes('/policies/nodes')) {
+        return Promise.resolve(jsonResponse(nodeFeedResponse()))
+      }
+      return Promise.resolve(jsonResponse(timelineResponse()))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await renderGraph()
+    await screen.findByText('3 / 3 篇')
+    expect(screen.getByRole('tab', { name: '政策图谱' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '政策时间轴' })).toHaveAttribute('aria-selected', 'false')
+
+    await fireEvent.keyDown(screen.getByRole('tab', { name: '政策图谱' }), { key: 'ArrowRight' })
+
+    expect(await screen.findByRole('heading', { name: '政策时间轴' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '政策时间轴' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('2 个节点', { selector: '.count-chip' })).toBeInTheDocument()
+    expect(screen.queryByTestId('range-track')).toBeNull()
+
+    await fireEvent.click(screen.getByRole('tab', { name: '政策图谱' }))
+
+    expect(await screen.findByText('3 / 3 篇')).toBeInTheDocument()
+    expect(screen.getByTestId('range-track')).toBeInTheDocument()
   })
 
   it('拖动时间范围后只显示范围内政策，并可恢复全部', async () => {

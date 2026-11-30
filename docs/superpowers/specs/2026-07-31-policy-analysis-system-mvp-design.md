@@ -67,6 +67,8 @@
 
 ### 2.6 政策节点（离散标的）接口
 
+政策图谱页面拆分为「政策图谱」「政策时间轴」两个前端标签。政策时间轴复用 `GET /api/v1/policies/nodes`：以 `occurred_on` 为时间轴，按政策类别生成泳道并用 ECharts scatter 叠加节点，类别复选、dataZoom 缩放、节点间隔提示和点击跳转均在浏览器端完成，不新增后端接口或数据库结构。原政策图谱标签保留发布时间泳道、区间筛选与统计。
+
 政策数据库新增只读接口 `GET /api/v1/policies/nodes`，把每个可见政策作为一条按 `occurred_on` 排序的事件节点，返回发生时间、政策标题和原文链接。响应以 `series.kind=discrete_event`、`series.regular=false`、`series.frequency=irregular`、`observation_schedule=event_driven` 及中文 `statement` 明确声明离散形态：只在政策事件发生时产生观测，两个节点之间没有取值，外部系统不得补 0 或前值。每个政策类别各自构成独立序列，`days_since_previous` 使用按类别分区的窗口函数计算，`series.gap_days` 汇总最小、最大和平均间隔；不传类别时仅返回跨类别的节点列表，`series.category` 为 `null`。接口沿用 `policies:read` scope 与政策数据库页面权限，不新增数据库迁移。中央全会节点由新增的「中央委员会公报」默认场景提供，类别代码 `central_committee_plenum`。
 
 政策数据库沿用跨页多选状态，选择至少两篇不同政策后可创建 `policy_comparison` 异步任务。分析引擎对正文执行与词频模块一致的分词和停用词过滤，按词频提取各篇核心关键词，以余弦相似度衡量两篇政策的文本特征接近程度，并输出共同关键词和双方独有关键词。选择 N 篇时生成 N×(N−1)/2 个两两比对结果。报告以结构化 JSON 持久化到 `analysis_comparison_reports`，前端展示政策概览、共同关注点与两两差异，并支持历史回看。

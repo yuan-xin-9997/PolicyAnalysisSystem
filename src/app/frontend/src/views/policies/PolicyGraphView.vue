@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router'
 import { ApiError, apiRequest } from '../../api/client'
 import PageLoading from '../../components/PageLoading.vue'
 import type { PolicyReference, PolicyTimeline, PolicyTimelinePoint } from '../../api/types'
+import PolicyNodeTimeline from './PolicyNodeTimeline.vue'
 import { formatBeijingDate, formatBeijingTime } from '../../utils/time'
 
 const DAY_MS = 86_400_000
@@ -99,6 +100,20 @@ const timelineViewport = ref<HTMLElement | null>(null)
 const viewportWidth = ref(0)
 let resizeObserver: ResizeObserver | null = null
 let dragState: DragState | null = null
+
+type TabKey = 'graph' | 'nodes'
+const activeTab = ref<TabKey>('graph')
+
+function switchTab(tab: TabKey): void {
+  activeTab.value = tab
+  requestAnimationFrame(() => document.getElementById(`${tab}-tab`)?.focus())
+}
+
+function onTabKeydown(event: KeyboardEvent, tab: TabKey): void {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  switchTab(tab === 'graph' ? 'nodes' : 'graph')
+}
 
 const categories = computed<CategoryMeta[]>(() => {
   const grouped = new Map<number, { reference: PolicyReference; count: number }>()
@@ -694,259 +709,305 @@ async function refreshTimeline(): Promise<void> {
       <div>
         <span class="eyebrow">POLICY TIMELINE</span>
         <h1 id="policy-graph-title">政策图谱</h1>
-        <p>按具体发布时间把政策放到时间轴上；不同类别使用不同颜色和图标，可复选要显示的类别。</p>
+        <p>按时间浏览政策；「政策图谱」按类别分轨展示并支持区间筛选，「政策时间轴」把政策节点叠加到同一坐标轴上。</p>
       </div>
-      <span v-if="!loading" class="count-chip">{{ visibleCount }} / {{ total }} 篇</span>
+      <span v-if="!loading && activeTab === 'graph'" class="count-chip">
+        {{ visibleCount }} / {{ total }} 篇
+      </span>
     </header>
 
-    <PageLoading v-if="loading && points.length === 0" label="正在加载政策图谱…" />
-    <template v-else-if="errorMessage && points.length === 0">
-      <p role="alert" class="state-card error-state">{{ errorMessage }}</p>
-      <div class="graph-actions">
-        <button type="button" @click="loadTimeline">重试</button>
-      </div>
-    </template>
-    <p v-else-if="points.length === 0" class="state-card">政策库暂无政策。</p>
-    <template v-else>
-      <p v-if="truncated" role="status" class="graph-notice">
-        政策库共 {{ total }} 篇，时间轴仅展示最早的 {{ points.length }} 篇。
-      </p>
+    <div class="view-tabs" role="tablist" aria-label="政策时间视图">
+      <button
+        id="graph-tab"
+        type="button"
+        role="tab"
+        aria-controls="graph-panel"
+        :aria-selected="activeTab === 'graph'"
+        :tabindex="activeTab === 'graph' ? 0 : -1"
+        @click="switchTab('graph')"
+        @keydown="onTabKeydown($event, 'graph')"
+      >
+        政策图谱
+      </button>
+      <button
+        id="nodes-tab"
+        type="button"
+        role="tab"
+        aria-controls="nodes-panel"
+        :aria-selected="activeTab === 'nodes'"
+        :tabindex="activeTab === 'nodes' ? 0 : -1"
+        @click="switchTab('nodes')"
+        @keydown="onTabKeydown($event, 'nodes')"
+      >
+        政策时间轴
+      </button>
+    </div>
 
-      <section class="graph-controls" aria-labelledby="graph-categories-title">
-        <fieldset class="graph-category-fieldset">
-          <legend id="graph-categories-title">显示类别</legend>
-          <div class="graph-category-list">
-            <label v-for="category in categories" :key="category.id" class="graph-category">
-              <input v-model="selectedCategoryIds" type="checkbox" :value="category.id" />
-              <span
-                class="category-marker"
-                :class="`shape-${category.shape}`"
-                :style="{ backgroundColor: category.color }"
-                aria-hidden="true"
-              ></span>
-              <span>{{ category.name }}</span>
-              <small :title="`库内共 ${category.count} 篇`">{{ rangeCount(category.id) }} 篇</small>
-            </label>
-          </div>
-        </fieldset>
+    <div
+      v-if="activeTab === 'graph'"
+      id="graph-panel"
+      class="view-panel"
+      role="tabpanel"
+      aria-labelledby="graph-tab"
+    >
+      <PageLoading v-if="loading && points.length === 0" label="正在加载政策图谱…" />
+      <template v-else-if="errorMessage && points.length === 0">
+        <p role="alert" class="state-card error-state">{{ errorMessage }}</p>
         <div class="graph-actions">
-          <button type="button" :disabled="allSelected" @click="selectAllCategories">
-            全选
-          </button>
-          <button type="button" :disabled="selectedCategoryIds.length === 0" @click="clearCategories">
-            清空
-          </button>
+          <button type="button" @click="loadTimeline">重试</button>
         </div>
-      </section>
+      </template>
+      <p v-else-if="points.length === 0" class="state-card">政策库暂无政策。</p>
+      <template v-else>
+        <p v-if="truncated" role="status" class="graph-notice">
+          政策库共 {{ total }} 篇，时间轴仅展示最早的 {{ points.length }} 篇。
+        </p>
 
-      <section
-        v-if="fullRange && selectedRange"
-        class="range-control"
-        aria-labelledby="range-control-title"
-      >
-        <div class="range-heading">
-          <strong id="range-control-title">时间范围</strong>
-          <span class="range-help">拖动两端调整起止，拖动中间平移；也可用方向键微调。</span>
-          <div class="range-presets" role="group" aria-label="快捷时间范围">
-            <button
-              v-for="preset in RANGE_PRESETS"
-              :key="preset.key"
-              type="button"
-              :aria-label="preset.ariaLabel"
-              :class="{ active: activePresetKey === preset.key }"
-              :aria-pressed="activePresetKey === preset.key"
-              @click="applyRangePreset(preset)"
-            >
-              {{ preset.label }}
+        <section class="graph-controls" aria-labelledby="graph-categories-title">
+          <fieldset class="graph-category-fieldset">
+            <legend id="graph-categories-title">显示类别</legend>
+            <div class="graph-category-list">
+              <label v-for="category in categories" :key="category.id" class="graph-category">
+                <input v-model="selectedCategoryIds" type="checkbox" :value="category.id" />
+                <span
+                  class="category-marker"
+                  :class="`shape-${category.shape}`"
+                  :style="{ backgroundColor: category.color }"
+                  aria-hidden="true"
+                ></span>
+                <span>{{ category.name }}</span>
+                <small :title="`库内共 ${category.count} 篇`">{{ rangeCount(category.id) }} 篇</small>
+              </label>
+            </div>
+          </fieldset>
+          <div class="graph-actions">
+            <button type="button" :disabled="allSelected" @click="selectAllCategories">
+              全选
             </button>
-            <button
-              type="button"
-              :class="{ active: isFullRange }"
-              :aria-pressed="isFullRange"
-              @click="resetRange"
-            >
-              全部
+            <button type="button" :disabled="selectedCategoryIds.length === 0" @click="clearCategories">
+              清空
             </button>
           </div>
-        </div>
-        <div
-          ref="rangeTrack"
-          class="range-track"
-          data-testid="range-track"
-          @pointerdown="onTrackPointerDown"
+        </section>
+
+        <section
+          v-if="fullRange && selectedRange"
+          class="range-control"
+          aria-labelledby="range-control-title"
         >
-          <span
-            v-for="mark in brushMarks"
-            :key="mark.id"
-            class="brush-mark"
-            :style="{ left: mark.left, backgroundColor: mark.color }"
-            :title="mark.title"
-          ></span>
+          <div class="range-heading">
+            <strong id="range-control-title">时间范围</strong>
+            <span class="range-help">拖动两端调整起止，拖动中间平移；也可用方向键微调。</span>
+            <div class="range-presets" role="group" aria-label="快捷时间范围">
+              <button
+                v-for="preset in RANGE_PRESETS"
+                :key="preset.key"
+                type="button"
+                :aria-label="preset.ariaLabel"
+                :class="{ active: activePresetKey === preset.key }"
+                :aria-pressed="activePresetKey === preset.key"
+                @click="applyRangePreset(preset)"
+              >
+                {{ preset.label }}
+              </button>
+              <button
+                type="button"
+                :class="{ active: isFullRange }"
+                :aria-pressed="isFullRange"
+                @click="resetRange"
+              >
+                全部
+              </button>
+            </div>
+          </div>
           <div
-            class="range-window"
-            :style="selectionStyle"
-            @pointerdown.stop="beginDrag('move', $event)"
+            ref="rangeTrack"
+            class="range-track"
+            data-testid="range-track"
+            @pointerdown="onTrackPointerDown"
           >
-            <button
-              class="range-handle"
-              type="button"
-              aria-label="调整起始时间"
-              @pointerdown.stop="beginDrag('start', $event)"
-              @keydown.left.prevent="nudgeRange('start', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('start', 1, $event.shiftKey)"
-            ></button>
-            <button
-              class="range-grip"
-              type="button"
-              aria-label="左右移动时间范围"
+            <span
+              v-for="mark in brushMarks"
+              :key="mark.id"
+              class="brush-mark"
+              :style="{ left: mark.left, backgroundColor: mark.color }"
+              :title="mark.title"
+            ></span>
+            <div
+              class="range-window"
+              :style="selectionStyle"
               @pointerdown.stop="beginDrag('move', $event)"
-              @keydown.left.prevent="nudgeRange('move', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('move', 1, $event.shiftKey)"
-            ></button>
-            <button
-              class="range-handle"
-              type="button"
-              aria-label="调整结束时间"
-              @pointerdown.stop="beginDrag('end', $event)"
-              @keydown.left.prevent="nudgeRange('end', -1, $event.shiftKey)"
-              @keydown.right.prevent="nudgeRange('end', 1, $event.shiftKey)"
-            ></button>
+            >
+              <button
+                class="range-handle"
+                type="button"
+                aria-label="调整起始时间"
+                @pointerdown.stop="beginDrag('start', $event)"
+                @keydown.left.prevent="nudgeRange('start', -1, $event.shiftKey)"
+                @keydown.right.prevent="nudgeRange('start', 1, $event.shiftKey)"
+              ></button>
+              <button
+                class="range-grip"
+                type="button"
+                aria-label="左右移动时间范围"
+                @pointerdown.stop="beginDrag('move', $event)"
+                @keydown.left.prevent="nudgeRange('move', -1, $event.shiftKey)"
+                @keydown.right.prevent="nudgeRange('move', 1, $event.shiftKey)"
+              ></button>
+              <button
+                class="range-handle"
+                type="button"
+                aria-label="调整结束时间"
+                @pointerdown.stop="beginDrag('end', $event)"
+                @keydown.left.prevent="nudgeRange('end', -1, $event.shiftKey)"
+                @keydown.right.prevent="nudgeRange('end', 1, $event.shiftKey)"
+              ></button>
+            </div>
           </div>
-        </div>
-        <div class="range-ends">
-          <span>{{ fullStartLabel }}</span>
-          <span>{{ fullEndLabel }}</span>
-        </div>
-      </section>
-
-      <section v-if="selectedRange" class="range-summary" aria-label="区间统计">
-        <div class="range-summary-main" aria-live="polite">
-          <span class="range-summary-label">区间统计</span>
-          <strong>{{ rangeSummaryLabel }}</strong>
-          <span>{{ visibleCount }} 篇 · {{ visibleCategoryCount }} 个类别</span>
-        </div>
-        <button type="button" :disabled="isFullRange" @click="resetRange">清除选择</button>
-      </section>
-
-      <div class="timeline-focus" :class="{ muted: !focusedPolicy }">
-        <template v-if="focusedPolicy && focusedCategory">
-          <span
-            class="category-marker"
-            :class="`shape-${focusedCategory.shape}`"
-            :style="{ backgroundColor: focusedCategory.color }"
-            aria-hidden="true"
-          ></span>
-          <div class="timeline-focus-copy">
-            <strong>{{ focusedPolicy.title }}</strong>
-            <span>
-              {{ formatBeijingTime(focusedPolicy.published_at) }} ·
-              {{ focusedCategory.name }} · {{ focusedPolicy.publisher }}
-            </span>
+          <div class="range-ends">
+            <span>{{ fullStartLabel }}</span>
+            <span>{{ fullEndLabel }}</span>
           </div>
-          <RouterLink
-            :to="{ name: 'policy-detail', params: { policyId: focusedPolicy.id } }"
-          >
-            查看详情
-          </RouterLink>
-        </template>
-        <span v-else>将鼠标移到时间点或使用 Tab 键聚焦，查看政策信息；点击进入详情。</span>
-      </div>
+        </section>
 
-      <p v-if="chartEmptyMessage" class="state-card">{{ chartEmptyMessage }}</p>
-      <div
-        v-else
-        class="timeline-shell"
-        :style="{ '--axis-height': `${AXIS_HEIGHT}px` }"
-      >
-        <div class="timeline-label-column">
-          <div class="timeline-label-spacer">类别</div>
-          <div
-            v-for="lane in lanes"
-            :key="lane.category.id"
-            class="timeline-lane-label"
-            :title="lane.category.name"
-            :style="{ height: `${lane.height}px` }"
-          >
+        <section v-if="selectedRange" class="range-summary" aria-label="区间统计">
+          <div class="range-summary-main" aria-live="polite">
+            <span class="range-summary-label">区间统计</span>
+            <strong>{{ rangeSummaryLabel }}</strong>
+            <span>{{ visibleCount }} 篇 · {{ visibleCategoryCount }} 个类别</span>
+          </div>
+          <button type="button" :disabled="isFullRange" @click="resetRange">清除选择</button>
+        </section>
+
+        <div class="timeline-focus" :class="{ muted: !focusedPolicy }">
+          <template v-if="focusedPolicy && focusedCategory">
             <span
               class="category-marker"
-              :class="`shape-${lane.category.shape}`"
-              :style="{ backgroundColor: lane.category.color }"
+              :class="`shape-${focusedCategory.shape}`"
+              :style="{ backgroundColor: focusedCategory.color }"
               aria-hidden="true"
             ></span>
-            <span class="timeline-lane-name">{{ lane.category.name }}</span>
-          </div>
-        </div>
-        <div
-          ref="timelineViewport"
-          class="timeline-scroll"
-          tabindex="0"
-          aria-label="政策时间轴"
-        >
-          <div
-            class="timeline-canvas"
-            :style="{ width: `${chartWidth}px`, height: `${chartHeight}px` }"
-            role="group"
-            aria-label="政策时间轴"
-          >
-            <div class="timeline-axis" aria-hidden="true">
-              <span
-                v-for="tick in ticks"
-                :key="`axis-${tick.major}-${tick.x}-${tick.label}`"
-                class="timeline-tick"
-                :style="{ left: `${tick.x}px` }"
-              >
-                <span
-                  v-if="tick.label"
-                  class="timeline-tick-label"
-                  :class="tickLabelClass(tick)"
-                >
-                  {{ tick.label }}
-                </span>
+            <div class="timeline-focus-copy">
+              <strong>{{ focusedPolicy.title }}</strong>
+              <span>
+                {{ formatBeijingTime(focusedPolicy.published_at) }} ·
+                {{ focusedCategory.name }} · {{ focusedPolicy.publisher }}
               </span>
             </div>
-            <span
-              v-for="tick in ticks"
-              :key="`grid-${tick.major}-${tick.x}-${tick.label}`"
-              class="timeline-grid-line"
-              :class="{ minor: !tick.major }"
-              :style="{ left: `${tick.x}px` }"
-              aria-hidden="true"
-            ></span>
-            <div class="timeline-lanes" :style="{ top: `${AXIS_HEIGHT}px` }">
-              <div
-                v-for="lane in lanes"
-                :key="`lane-${lane.category.id}`"
-                class="timeline-lane"
-                :style="{ height: `${lane.height}px` }"
-              >
-                <RouterLink
-                  v-for="point in lane.points"
-                  :key="point.id"
-                  class="timeline-point"
-                  :class="{ 'is-focused': focusedPolicy?.id === point.id }"
-                  :style="{ left: `${point.x}px`, top: `${point.y}px` }"
-                  :to="{ name: 'policy-detail', params: { policyId: point.id } }"
-                  :aria-label="pointAriaLabel(point)"
-                  :title="pointAriaLabel(point)"
-                  data-testid="timeline-point"
-                  @mouseenter="focusPoint(point)"
-                  @focus="focusPoint(point)"
+            <RouterLink
+              :to="{ name: 'policy-detail', params: { policyId: focusedPolicy.id } }"
+            >
+              查看详情
+            </RouterLink>
+          </template>
+          <span v-else>将鼠标移到时间点或使用 Tab 键聚焦，查看政策信息；点击进入详情。</span>
+        </div>
+
+        <p v-if="chartEmptyMessage" class="state-card">{{ chartEmptyMessage }}</p>
+        <div
+          v-else
+          class="timeline-shell"
+          :style="{ '--axis-height': `${AXIS_HEIGHT}px` }"
+        >
+          <div class="timeline-label-column">
+            <div class="timeline-label-spacer">类别</div>
+            <div
+              v-for="lane in lanes"
+              :key="lane.category.id"
+              class="timeline-lane-label"
+              :title="lane.category.name"
+              :style="{ height: `${lane.height}px` }"
+            >
+              <span
+                class="category-marker"
+                :class="`shape-${lane.category.shape}`"
+                :style="{ backgroundColor: lane.category.color }"
+                aria-hidden="true"
+              ></span>
+              <span class="timeline-lane-name">{{ lane.category.name }}</span>
+            </div>
+          </div>
+          <div
+            ref="timelineViewport"
+            class="timeline-scroll"
+            tabindex="0"
+            aria-label="政策时间轴"
+          >
+            <div
+              class="timeline-canvas"
+              :style="{ width: `${chartWidth}px`, height: `${chartHeight}px` }"
+              role="group"
+              aria-label="政策时间轴"
+            >
+              <div class="timeline-axis" aria-hidden="true">
+                <span
+                  v-for="tick in ticks"
+                  :key="`axis-${tick.major}-${tick.x}-${tick.label}`"
+                  class="timeline-tick"
+                  :style="{ left: `${tick.x}px` }"
                 >
                   <span
-                    class="category-marker"
-                    :class="`shape-${pointShape(point)}`"
-                    :style="{ backgroundColor: pointColor(point) }"
-                    aria-hidden="true"
-                  ></span>
-                </RouterLink>
+                    v-if="tick.label"
+                    class="timeline-tick-label"
+                    :class="tickLabelClass(tick)"
+                  >
+                    {{ tick.label }}
+                  </span>
+                </span>
+              </div>
+              <span
+                v-for="tick in ticks"
+                :key="`grid-${tick.major}-${tick.x}-${tick.label}`"
+                class="timeline-grid-line"
+                :class="{ minor: !tick.major }"
+                :style="{ left: `${tick.x}px` }"
+                aria-hidden="true"
+              ></span>
+              <div class="timeline-lanes" :style="{ top: `${AXIS_HEIGHT}px` }">
+                <div
+                  v-for="lane in lanes"
+                  :key="`lane-${lane.category.id}`"
+                  class="timeline-lane"
+                  :style="{ height: `${lane.height}px` }"
+                >
+                  <RouterLink
+                    v-for="point in lane.points"
+                    :key="point.id"
+                    class="timeline-point"
+                    :class="{ 'is-focused': focusedPolicy?.id === point.id }"
+                    :style="{ left: `${point.x}px`, top: `${point.y}px` }"
+                    :to="{ name: 'policy-detail', params: { policyId: point.id } }"
+                    :aria-label="pointAriaLabel(point)"
+                    :title="pointAriaLabel(point)"
+                    data-testid="timeline-point"
+                    @mouseenter="focusPoint(point)"
+                    @focus="focusPoint(point)"
+                  >
+                    <span
+                      class="category-marker"
+                      :class="`shape-${pointShape(point)}`"
+                      :style="{ backgroundColor: pointColor(point) }"
+                      aria-hidden="true"
+                    ></span>
+                  </RouterLink>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-      <p class="timeline-hint">
-        时间轴按北京时间显示；拖动上方时间范围调整起止，拖动中间平移；也可用方向键微调。
-      </p>
-    </template>
+        <p class="timeline-hint">
+          时间轴按北京时间显示；拖动上方时间范围调整起止，拖动中间平移；也可用方向键微调。
+        </p>
+      </template>
+    </div>
+    <div
+      v-else
+      id="nodes-panel"
+      class="view-panel"
+      role="tabpanel"
+      aria-labelledby="nodes-tab"
+    >
+      <PolicyNodeTimeline />
+    </div>
   </section>
 </template>

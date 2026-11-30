@@ -21,6 +21,12 @@ test('管理员登录后可见全部导航并能退出', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '政策图谱' })).toBeVisible()
   await expect(page.getByTestId('timeline-point')).toHaveCount(3)
 
+  await page.getByRole('tab', { name: '政策时间轴' }).click()
+  await expect(page.getByRole('heading', { name: '政策时间轴' })).toBeVisible()
+  await expect(page.getByText('3 个节点', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: '政策图谱' }).click()
+  await expect(page.getByTestId('timeline-point')).toHaveCount(3)
+
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })

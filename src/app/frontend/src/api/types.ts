@@ -67,6 +67,63 @@ export interface PolicyTimeline {
   truncated: boolean
 }
 
+export interface PolicyNodeCategory {
+  id: number
+  code: string
+  name: string
+  node_count: number
+}
+
+export interface PolicyNodeSource {
+  id: number
+  code: string
+  name: string
+}
+
+export interface PolicyNodeGapSummary {
+  min_days: number | null
+  max_days: number | null
+  mean_days: number | null
+}
+
+export interface PolicyNodeSeries {
+  kind: 'discrete_event'
+  regular: boolean
+  frequency: 'irregular'
+  observation_unit: 'policy_event'
+  observation_schedule: 'event_driven'
+  statement: string
+  category: PolicyNodeCategory | null
+  node_count: number
+  first_occurred_on: string | null
+  last_occurred_on: string | null
+  gap_days: PolicyNodeGapSummary
+}
+
+export interface PolicyNodeItem {
+  policy_id: number
+  occurred_on: string
+  title: string
+  canonical_url: string
+  publisher: string
+  published_at: string
+  updated_at: string
+  days_since_previous: number | null
+  category: PolicyReference
+  source: PolicyNodeSource
+}
+
+export interface PolicyNodeFeed {
+  generated_at: string
+  series: PolicyNodeSeries
+  categories: PolicyNodeCategory[]
+  total: number
+  page: number
+  page_size: number
+  has_more: boolean
+  items: PolicyNodeItem[]
+}
+
 export type TaskStatus =
   | 'pending'
   | 'running'
