@@ -299,10 +299,19 @@ const ticks = computed<AxisTick[]>(() => {
   } else {
     const startYear = beijingParts(rawStart).year
     const endYear = beijingParts(rawEnd).year
+    // Long ranges (for example 2002→2026) would overlap one label per year;
+    // keep a label roughly every 64px and always annotate the final year.
+    const usableWidth = Math.max(chartWidth.value - SIDE_PADDING * 2, 1)
+    const maxYearLabels = Math.max(2, Math.floor(usableWidth / 64))
+    const yearStep = Math.max(1, Math.ceil((endYear - startYear + 1) / maxYearLabels))
     for (let year = startYear; year <= endYear; year += 1) {
-      const yearLabel = beijingTimestamp(year, 7)
-      if (yearLabel >= rawStart && yearLabel <= rawEnd) {
-        result.push({ x: xFor(yearLabel), label: String(year), major: true })
+      const showLabel = (year - startYear) % yearStep === 0 || year === endYear
+      if (showLabel) {
+        const yearLabel = beijingTimestamp(year, 1)
+        const firstVisible = year === startYear ? rawStart : yearLabel
+        if (yearLabel <= rawEnd && (year === endYear || yearLabel >= firstVisible)) {
+          result.push({ x: xFor(yearLabel), label: String(year), major: true })
+        }
       }
       for (const month of [1, 4, 10]) {
         const minorStart = beijingTimestamp(year, month)
