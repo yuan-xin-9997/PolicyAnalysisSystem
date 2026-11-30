@@ -126,6 +126,8 @@ curl -sS -H "Authorization: Bearer $ACCESS_TOKEN" \
 }
 ```
 
+示例为便于阅读只保留了一个 `categories` 条目和一条 `items`；实际响应会返回当前有节点的全部类别，以及按分页参数裁剪后的节点列表。
+
 ### 字段说明
 
 - `series.kind`：固定为 `discrete_event`；`series.regular` 固定为 `false`，`frequency` 固定为 `irregular`；
