@@ -135,6 +135,56 @@ def test_policy_nodes_pagination_and_incremental_filters(admin_client, database_
     assert after_update.json()["items"] == []
 
 
+def test_cursor_keeps_watermark_during_historical_insert(admin_client, database_sessions) -> None:
+    ids = _seed_nodes(database_sessions)
+    endpoint = "/api/v1/policies/nodes"
+    params = {"category_id": ids["category_id"], "page_size": 1}
+    first = admin_client.get(endpoint, params=params).json()
+    with database_sessions.begin() as database:
+        database.add(
+            Policy(
+                **ids,
+                title="补采历史政策",
+                canonical_url="https://www.news.cn/backfill.html",
+                publisher="新华社",
+                occurred_on=date(2001, 1, 1),
+                published_at=datetime(2001, 1, 1, tzinfo=UTC),
+                content_text="历史政策正文",
+                content_hash="a" * 64,
+                webfetch_artifact_id="backfill",
+                first_crawled_at=datetime.now(UTC),
+                last_crawled_at=datetime.now(UTC),
+            )
+        )
+    second = admin_client.get(endpoint, params={**params, "cursor": first["next_cursor"]}).json()
+    third = admin_client.get(endpoint, params={**params, "cursor": second["next_cursor"]}).json()
+    assert first["generated_at"] == second["generated_at"] == third["generated_at"]
+    assert [page["items"][0]["occurred_on"] for page in (first, second, third)] == [
+        "2022-10-23",
+        "2023-02-28",
+        "2024-07-18",
+    ]
+    assert not third["has_more"] and third["next_cursor"] is None
+    delta = admin_client.get(endpoint, params={**params, "updated_since": third["generated_at"]}).json()
+    assert [item["occurred_on"] for item in delta["items"]] == ["2001-01-01"]
+
+
+def test_descending_cursor_survives_previous_row_moving_out_of_snapshot(admin_client, database_sessions):
+    ids = _seed_nodes(database_sessions)
+    endpoint = "/api/v1/policies/nodes"
+    params = {"category_id": ids["category_id"], "page_size": 1, "order": "desc"}
+    first = admin_client.get(endpoint, params=params).json()
+    previous_id = first["items"][0]["policy_id"]
+    with database_sessions.begin() as database:
+        database.get(Policy, previous_id).title = "修订政策"
+    second = admin_client.get(endpoint, params={**params, "cursor": first["next_cursor"]}).json()
+    assert first["items"][0]["occurred_on"] == "2024-07-18"
+    assert second["items"][0]["occurred_on"] == "2023-02-28"
+    delta = admin_client.get(endpoint, params={**params, "updated_since": first["generated_at"]}).json()
+    assert [(item["policy_id"], item["title"]) for item in delta["items"]] == [(previous_id, "修订政策")]
+    assert delta["items"][0]["days_since_previous"] > 0
+
+
 def test_policy_nodes_reject_invalid_queries(admin_client, database_sessions) -> None:
     ids = _seed_nodes(database_sessions)
 
@@ -214,6 +264,7 @@ def test_policy_nodes_openapi_and_mcp_contract(admin_client, auth_app) -> None:
         "occurred_from",
         "occurred_to",
         "updated_since",
+        "cursor",
         "page",
         "page_size",
         "order",

@@ -121,6 +121,7 @@ export interface PolicyNodeFeed {
   page: number
   page_size: number
   has_more: boolean
+  next_cursor?: string | null
   items: PolicyNodeItem[]
 }
 

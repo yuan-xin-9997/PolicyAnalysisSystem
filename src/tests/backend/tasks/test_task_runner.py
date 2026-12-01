@@ -351,6 +351,26 @@ def test_runner_never_writes_corrupted_html_paragraphs(task_db, corrupt_flat: bo
             assert policy.content_hash == hashlib.sha256(flat.encode("utf-8")).hexdigest()
 
 
+def test_runner_keeps_clean_extract_when_paragraph_bytes_were_silently_misdecoded(task_db) -> None:
+    url = "https://www.news.cn/20260801/seed.html"
+    title = "中共中央政治局召开会议"
+    task_id, _ = catalog(task_db, seed_urls=[(url, True, title, date(2026, 8, 1))])
+    flat = "新华社北京8月1日电 " + title + "。" + "政策全文" * 30
+    client = FakeWebFetch(task_db, {url: article("2026-08-01", content=flat)})
+    bad_paragraph = ("政策全文" * 30).encode().decode("gbk")
+
+    def fetch_text(requested_url: str, **_kwargs: object) -> str:
+        if requested_url == url:
+            return f'<div id="detail"><p>{bad_paragraph}</p></div>'
+        return "<rss><channel></channel></rss>"
+
+    client.fetch_text = fetch_text
+    assert runner(task_db, client).run(task_id).status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None and policy.content_text == flat
+
+
 def test_runner_accepts_verified_seed_when_extracted_title_carries_site_suffix(task_db) -> None:
     url = "https://www.news.cn/20260801/seed.html"
     task_id, _ = catalog(task_db, seed_urls=[(url, True, "中共中央政治局召开会议", date(2026, 8, 1))])

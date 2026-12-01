@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ECharts, EChartsOption } from 'echarts'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
 import BaseChart from '../../components/charts/BaseChart.vue'
@@ -27,8 +27,8 @@ const COLORS = [
 ] as const
 
 interface ScatterPoint {
-  value: [string, string]
-  policy: PolicyNodeItem
+  value: [number, string]
+  policies: PolicyNodeItem[]
 }
 
 const router = useRouter()
@@ -38,10 +38,14 @@ const items = ref<PolicyNodeItem[]>([])
 const categories = ref<PolicyNodeCategory[]>([])
 const statement = ref('')
 const selectedIds = ref<number[]>([])
+const focusedNode = ref<PolicyNodeItem | null>(null)
+const daySelectionTitle = ref<HTMLElement | null>(null)
 const chartCard = ref<HTMLElement | null>(null)
 const chartWidth = ref(0)
 let chartInstance: ECharts | null = null
 let cardObserver: ResizeObserver | null = null
+let fetching = false
+let loaded = false
 
 const colorById = computed(() => {
   const map = new Map<number, string>()
@@ -57,6 +61,25 @@ const selectedCategories = computed(() =>
 const selectedItems = computed(() =>
   items.value.filter((item) => selectedSet.value.has(item.category.id)),
 )
+const categoryDays = computed(() => {
+  const groups = new Map<number, Map<string, PolicyNodeItem[]>>()
+  for (const item of items.value) {
+    let days = groups.get(item.category.id)
+    if (!days) {
+      days = new Map()
+      groups.set(item.category.id, days)
+    }
+    const policies = days.get(item.occurred_on)
+    if (policies) policies.push(item)
+    else days.set(item.occurred_on, [item])
+  }
+  return groups
+})
+const focusedPolicies = computed(() => {
+  const node = focusedNode.value
+  if (!node || !selectedSet.value.has(node.category.id)) return []
+  return categoryDays.value.get(node.category.id)?.get(node.occurred_on) ?? []
+})
 const allSelected = computed(
   () => categories.value.length > 0 && selectedIds.value.length === categories.value.length,
 )
@@ -70,12 +93,12 @@ const rangeLabel = computed(() => {
   return first === last ? first : `${first} → ${last}`
 })
 const gapSummary = computed(() => {
-  if (selectedCategories.value.length !== 1) return ''
-  const dates = [...new Set(selectedItems.value.map((item) => item.occurred_on))].sort()
+  if (selectedCategories.value.length !== 1 || selectedItems.value.length === 0) return ''
+  const dates = selectedItems.value.map((item) => item.occurred_on).sort()
   if (dates.length < 2) return '仅一个节点，暂无间隔统计'
   const gaps = dates
     .slice(1)
-    .map((current, index) => Math.round((Date.parse(current) - Date.parse(dates[index])) / DAY_MS))
+    .map((current, index) => (dateIndex(current) - dateIndex(dates[index])) / DAY_MS)
   const mean = gaps.reduce((sum, value) => sum + value, 0) / gaps.length
   return `同类事件间隔 ${Math.min(...gaps)}–${Math.max(...gaps)} 天（平均 ${mean.toFixed(1)} 天）`
 })
@@ -89,6 +112,12 @@ const chartHeight = computed(() =>
     ? Math.max(210, selectedCategories.value.length * 44 + 92)
     : Math.max(300, selectedCategories.value.length * 54 + 124),
 )
+
+// The API has already resolved the Beijing calendar date. Map civil days to
+// UTC midnight so chart positions and tick boundaries use the same day index.
+function dateIndex(day: string): number {
+  return Date.parse(`${day}T00:00:00Z`)
+}
 
 watch(chartCard, (element) => {
   cardObserver?.disconnect()
@@ -108,7 +137,7 @@ watch(chartCard, (element) => {
 const option = computed<EChartsOption>(() => {
   const laneNames = selectedCategories.value.map((category) => category.name)
   const timestamps = selectedItems.value
-    .map((item) => Date.parse(item.occurred_on))
+    .map((item) => dateIndex(item.occurred_on))
     .filter((value) => Number.isFinite(value))
   const first = timestamps.length ? Math.min(...timestamps) : null
   const last = timestamps.length ? Math.max(...timestamps) : null
@@ -126,25 +155,36 @@ const option = computed<EChartsOption>(() => {
     cursor: 'pointer',
     itemStyle: { color: colorById.value.get(category.id) ?? COLORS[0], opacity: 0.9 },
     emphasis: { scale: 1.7 },
-    data: items.value
-      .filter((item) => item.category.id === category.id)
-      .map(
-        (item): ScatterPoint => ({
-          value: [item.occurred_on, category.name],
-          policy: item,
-        }),
-      ),
+    data: Array.from(categoryDays.value.get(category.id) ?? [], ([day, policies]) => ({
+      value: [dateIndex(day), category.name] satisfies ScatterPoint['value'],
+      policies,
+      ...(policies.length > 1
+        ? {
+            symbolSize: 22,
+            label: { show: true, formatter: String(policies.length), color: '#fff', fontSize: 10 },
+          }
+        : {}),
+    })),
   }))
   return {
     animation: false,
+    useUTC: true,
     grid: compact.value
       ? { left: 92, right: 12, top: 16, bottom: 62 }
       : { left: 156, right: 28, top: 22, bottom: 86 },
     tooltip: {
       trigger: 'item',
       formatter: (params: unknown) => {
-        const policy = (params as { data?: ScatterPoint | null }).data?.policy
+        const policies = (params as { data?: ScatterPoint | null }).data?.policies
+        const policy = policies?.[0]
         if (!policy) return ''
+        if (policies && policies.length > 1) {
+          return [
+            `<strong>${policies.length} 篇政策</strong>`,
+            `${policy.occurred_on} · ${escapeHtml(policy.category.name)}`,
+            '点击选择政策',
+          ].join('<br/>')
+        }
         const gap =
           policy.days_since_previous === null
             ? '该类别首个节点'
@@ -204,14 +244,18 @@ function escapeHtml(value: string): string {
 }
 
 function bindChart(chart: ECharts): void {
+  chartInstance?.off('click', onPointClick)
   chartInstance = chart
   chart.on('click', onPointClick)
 }
 
 function onPointClick(params: unknown): void {
-  const data = (params as { data?: ScatterPoint }).data
-  if (data?.policy) {
-    void router.push({ name: 'policy-detail', params: { policyId: data.policy.policy_id } })
+  const policies = (params as { data?: ScatterPoint }).data?.policies ?? []
+  if (policies.length === 1) {
+    void router.push({ name: 'policy-detail', params: { policyId: policies[0].policy_id } })
+  } else if (policies.length > 1) {
+    focusedNode.value = policies[0]
+    void nextTick(() => daySelectionTitle.value?.focus())
   }
 }
 
@@ -229,9 +273,13 @@ function clearAll(): void {
   selectedIds.value = []
 }
 
-async function loadNodes(): Promise<void> {
-  loading.value = true
-  errorMessage.value = ''
+async function loadNodes(background = false): Promise<void> {
+  if (fetching) return
+  fetching = true
+  if (!background) {
+    loading.value = true
+    errorMessage.value = ''
+  }
   try {
     const collected: PolicyNodeItem[] = []
     let page = 1
@@ -239,27 +287,37 @@ async function loadNodes(): Promise<void> {
       query: { page, page_size: PAGE_SIZE, order: 'asc' },
     })
     collected.push(...feed.items)
-    while (feed.has_more && page < MAX_PAGES) {
+    while ((feed.next_cursor || (feed.next_cursor === undefined && feed.has_more)) && page < MAX_PAGES) {
       page += 1
+      const pagination = feed.next_cursor ? { cursor: feed.next_cursor } : { page }
       feed = await apiRequest<PolicyNodeFeed>('/policies/nodes', {
-        query: { page, page_size: PAGE_SIZE, order: 'asc' },
+        query: { ...pagination, page_size: PAGE_SIZE, order: 'asc' },
       })
       collected.push(...feed.items)
     }
+    const selectNewCategories = !loaded || categories.value.length === 0 || allSelected.value
+    loaded = true
     items.value = collected
     categories.value = feed.categories
     statement.value = feed.series.statement
     const validIds = new Set(categories.value.map((category) => category.id))
-    const previous = selectedIds.value.filter((id) => validIds.has(id))
-    selectedIds.value = previous.length > 0 ? previous : categories.value.map((category) => category.id)
+    selectedIds.value = selectNewCategories
+      ? categories.value.map((category) => category.id)
+      : selectedIds.value.filter((id) => validIds.has(id))
   } catch (error) {
-    errorMessage.value = error instanceof ApiError ? error.message : '政策时间轴加载失败。'
+    if (!background) {
+      errorMessage.value = error instanceof ApiError ? error.message : '政策时间轴加载失败。'
+    }
   } finally {
     loading.value = false
+    fetching = false
   }
 }
 
-onMounted(loadNodes)
+onMounted(() => void loadNodes())
+onActivated(() => {
+  if (!loading.value) void loadNodes(loaded)
+})
 onBeforeUnmount(() => {
   cardObserver?.disconnect()
   cardObserver = null
@@ -281,7 +339,7 @@ onBeforeUnmount(() => {
     <p v-if="loading" class="state-card" role="status">正在加载政策节点…</p>
     <template v-else-if="errorMessage">
       <p role="alert" class="state-card error-state">{{ errorMessage }}</p>
-      <div class="node-actions"><button type="button" @click="loadNodes">重试</button></div>
+      <div class="node-actions"><button type="button" @click="loadNodes()">重试</button></div>
     </template>
     <template v-else-if="items.length === 0">
       <p class="state-card">政策库暂无可展示的政策节点。</p>
@@ -332,10 +390,26 @@ onBeforeUnmount(() => {
         />
       </div>
 
+      <section v-if="focusedPolicies.length > 1" class="node-day-selection" aria-labelledby="node-day-title">
+        <header>
+          <h3 id="node-day-title" ref="daySelectionTitle" tabindex="-1">
+            {{ focusedPolicies[0].occurred_on }} · {{ focusedPolicies[0].category.name }}
+          </h3>
+          <button type="button" @click="focusedNode = null">关闭</button>
+        </header>
+        <ul>
+          <li v-for="policy in focusedPolicies" :key="policy.policy_id">
+            <RouterLink :to="{ name: 'policy-detail', params: { policyId: policy.policy_id } }">
+              {{ policy.title }}
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+
       <p class="node-discrete-note" :title="statement">
         离散标的：仅在政策事件发生时标出一个节点，节点之间没有观测值，不做每日或每周补值；拖动下方滑块可缩放时间范围。
       </p>
-      <p class="node-source-note">数据来自政策库已合并的可见记录，发生时间按北京时间；点击节点打开政策详情。</p>
+      <p class="node-source-note">发生时间按北京时间。点击节点查看政策，标记内的数字表示同类同日的政策篇数。</p>
     </template>
   </section>
 </template>
@@ -397,6 +471,18 @@ onBeforeUnmount(() => {
   padding: 0.35rem;
   background: #fff;
 }
+.node-day-selection {
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #dce5de;
+  border-radius: 8px;
+  background: #f8fbf9;
+}
+.node-day-selection header { display: flex; justify-content: space-between; align-items: baseline; gap: 0.55rem; }
+.node-day-selection h3 { margin: 0; font-size: 0.95rem; overflow-wrap: anywhere; }
+.node-day-selection ul { margin: 0.5rem 0 0; padding-inline-start: 1.2rem; }
+.node-day-selection li + li { margin-top: 0.35rem; }
+.node-day-selection a { overflow-wrap: anywhere; }
 .node-discrete-note, .node-source-note { margin: 0; color: #4d645a; font-size: 0.82rem; }
 .node-discrete-note { color: #774207; }
 @media (max-width: 640px) {

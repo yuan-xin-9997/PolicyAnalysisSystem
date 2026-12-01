@@ -475,3 +475,12 @@ def test_plenum_manifests_cover_each_published_session_once() -> None:
         for session in "一二三四五六七"[:count]
     )
     assert all(entry.is_verified for entry in entries)
+
+
+def test_plenum_manifest_links_to_the_complete_17th_first_communique() -> None:
+    entries = load_seed_manifest(spec=seed_bootstrap.PLENUM_OFFICIAL_ARCHIVE_SPEC)
+    text = next(
+        entry for entry in entries if entry.expected_title == "中国共产党第十七届中央委员会第一次全体会议公报"
+    )
+
+    assert text.url == "https://www.wzdj.gov.cn/system/2007/10/23/100424362.shtml"

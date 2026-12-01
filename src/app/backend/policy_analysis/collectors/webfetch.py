@@ -25,7 +25,7 @@ from pydantic import (
 )
 
 from policy_analysis.collectors.base import ExtractedArticle, WebFetchClientError
-from policy_analysis.collectors.encoding import decode_document, has_corrupted_text
+from policy_analysis.collectors.encoding import decode_document, has_conflicting_charset, has_corrupted_text
 
 logger = logging.getLogger(__name__)
 
@@ -216,11 +216,12 @@ class WebFetchClient:
             "http_fallback": http_fallback,
         }
         payload = _validated_model(_FetchResponse, self._request_with_retries("POST", "v1/fetch", request))
-        if not has_corrupted_text(payload.body):
+        if not has_corrupted_text(payload.body) and not has_conflicting_charset(
+            payload.body, payload.content_type or "", browser_snapshot=payload.strategy == "browser"
+        ):
             return payload.body
 
-        # The fetch endpoint's JSON body can already have discarded bytes
-        # when the page declared its charset only in the HTML or XML.
+        # The JSON body can be misdecoded before it reaches the client.
         if not payload.artifact_id:
             saved = self._request_with_retries("POST", "v1/fetch", {**request, "save_artifact": True})
             payload = _validated_model(_FetchResponse, saved)

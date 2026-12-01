@@ -59,7 +59,8 @@ GET /api/v1/policies/nodes
 | `occurred_from` | date `YYYY-MM-DD` | 不限 | 发生时间起（含） |
 | `occurred_to` | date `YYYY-MM-DD` | 不限 | 发生时间止（含） |
 | `updated_since` | ISO 8601 datetime | 不限 | 只返回在该时间之后更新过的节点，用于增量同步 |
-| `page` | integer ≥ 1 | 1 | 页码 |
+| `page` | integer ≥ 1 | 1 | 兼容按页浏览。同步请使用游标 |
+| `cursor` | string | 不限 | 使用上一页的 `next_cursor`，其余筛选条件和排序沿用第一页 |
 | `page_size` | integer 1–500 | 100 | 每页条数 |
 | `order` | `asc` / `desc` | `asc` | 按发生时间排序；同一天按政策 ID 稳定排序 |
 
@@ -105,6 +106,7 @@ curl -sS -H "Authorization: Bearer $ACCESS_TOKEN" \
   "page": 1,
   "page_size": 100,
   "has_more": false,
+  "next_cursor": null,
   "items": [
     {
       "policy_id": 71,
@@ -155,8 +157,8 @@ curl -sS -H "Authorization: Bearer $ACCESS_TOKEN" \
 ## 4. 外部系统接入建议
 
 1. 用 `category_code` 为每个政策类别建立一条独立的离散序列，不要合并类别后再求平均或求和；
-2. 首次全量同步：`page=1&page_size=500`，按 `has_more` 翻页，直到 `has_more=false`；
-3. 后续增量同步：记录上次成功响应的 `generated_at`，下次使用 `updated_since=<上次时间>`；
+2. 首次全量同步：请求 `page_size=500`，随后将上一页的 `next_cursor` 作为 `cursor`，直到返回 `null`。同一轮的 `generated_at` 固定；
+3. 全部页面同步成功后保存本轮 `generated_at`。下一轮用它作为 `updated_since`，并重新从无游标的第一页开始；
 4. 用本地 `policy_id` 去重；同一 `policy_id` 的 `updated_at` 变大表示正文或元数据被修正；
 5. 用 `occurred_on` 与投资标的时间轴对齐；非事件日期保持缺失，不要补 0 或前值；
 6. 用 `days_since_previous` 和 `gap_days` 检查事件密度。中央全会的间隔通常在数月到一年以上，若出现异常间隔应回查原文；

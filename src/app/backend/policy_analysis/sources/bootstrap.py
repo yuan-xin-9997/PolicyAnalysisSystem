@@ -48,6 +48,7 @@ _ALLOWED_BASE_DOMAINS = frozenset(
         "www.moe.gov.cn",
         "www.gov.cn",
         "www.spp.gov.cn",
+        "www.wzdj.gov.cn",
     }
 )
 
@@ -251,7 +252,7 @@ PLENUM_OFFICIAL_ARCHIVE_SPEC = ScenarioSpec(
         "fuwu.12371.cn",
         "news.12371.cn",
         "www.ccphistory.org.cn",
-        "www.jjckb.cn",
+        "www.wzdj.gov.cn",
         "www.moe.gov.cn",
         "kp.china-embassy.gov.cn",
         "www.news.cn",

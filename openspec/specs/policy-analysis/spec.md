@@ -4,6 +4,8 @@
 
 系统 SHALL 在政策图谱页面提供「政策图谱」和「政策时间轴」两个标签。政策图谱 SHALL 沿用按发布时间分类别泳道的展示与区间筛选；政策时间轴 SHALL 按政策发生时间把多个政策类别的节点叠加到同一坐标轴，并 SHALL 支持类别复选、缩放、节点间隔提示和点击查看详情。
 
+同一类别、同一发生日期关联多篇政策时，时间轴 SHALL 提供逐篇打开详情的入口，间隔统计 SHALL 保留同日两节点之间的零天间隔。
+
 #### Scenario: 切换政策时间轴
 
 - **WHEN** 用户打开政策图谱页面并选择「政策时间轴」标签
@@ -24,6 +26,12 @@
 - **WHEN** 外部系统使用具有 `policies:read` 的凭据按 `category_code=central_committee_plenum` 查询
 - **THEN** 系统按发生时间返回十六大以来历次中央全会公报节点，每个节点包含 `occurred_on`、`title` 和 `canonical_url`
 - **AND** 响应声明 `series.kind=discrete_event`、`series.regular=false`、`series.frequency=irregular`，并给出节点间隔
+
+#### Scenario: 游标分页期间补采历史节点
+
+- **WHEN** 外部系统使用 `next_cursor` 分页，且同一轮翻页期间补采了历史事件
+- **THEN** 同一轮各页 SHALL 使用相同的 `generated_at` 和稳定的节点排序键
+- **AND** 本轮完成后以该水位请求下一轮增量时，SHALL 返回本轮开始后写入的历史节点
 
 #### Scenario: 非事件日期
 

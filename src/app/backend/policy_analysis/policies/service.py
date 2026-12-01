@@ -367,6 +367,7 @@ class PolicyService:
         occurred_from: date | None,
         occurred_to: date | None,
         updated_since: datetime | None,
+        cursor: str | None = None,
         page: int,
         page_size: int,
         order: str,
@@ -388,7 +389,24 @@ class PolicyService:
         normalized_updated_since = updated_since
         if normalized_updated_since is not None and normalized_updated_since.tzinfo is None:
             normalized_updated_since = normalized_updated_since.replace(tzinfo=UTC)
-        with self._sessions() as session:
+        snapshot_at = self._aware_now()
+        after = None
+        if cursor is not None:
+            try:
+                timestamp, day, identifier, direction = cursor.split("|")
+                watermark = datetime.fromisoformat(timestamp)
+                after = (date.fromisoformat(day), int(identifier))
+                if watermark.tzinfo is None or watermark > snapshot_at or not 1 <= after[1] < 2**63:
+                    raise ValueError("invalid watermark or identifier")
+                if direction != order:
+                    raise ValueError("cursor order mismatch")
+                snapshot_at = watermark.astimezone(UTC)
+            except (ValueError, OverflowError):
+                raise APIError(status_code=400, code="INVALID_CURSOR", message="分页游标无效。") from None
+        # Coordinate the first watermark with the worker's policy transaction.
+        with _WRITE_LOCK, self._sessions() as session:
+            if cursor is None:
+                snapshot_at = self._aware_now()
             repository = PolicyRepository(session)
             categories = [
                 PolicyNodeCategory(
@@ -410,11 +428,13 @@ class PolicyService:
                     code="POLICY_CATEGORY_NOT_FOUND",
                     message="政策类别不存在或暂无可用的政策节点。",
                 )
-            records, stats = repository.policy_nodes(
+            records, stats, has_more = repository.policy_nodes(
                 category_id=selected.id if selected is not None else None,
                 occurred_from=occurred_from,
                 occurred_to=occurred_to,
                 updated_since=normalized_updated_since,
+                snapshot_at=snapshot_at,
+                after=after,
                 page=page,
                 page_size=page_size,
                 order=order,
@@ -444,8 +464,12 @@ class PolicyService:
             )
             for record in records
         ]
+        next_cursor = None
+        if has_more:
+            last = records[-1]
+            next_cursor = f"{snapshot_at.isoformat()}|{last.occurred_on.isoformat()}|{last.policy_id}|{order}"
         return PolicyNodeFeed(
-            generated_at=self._aware_now(),
+            generated_at=snapshot_at,
             series=PolicyNodeSeries(
                 category=(
                     PolicyNodeCategory(
@@ -470,7 +494,8 @@ class PolicyService:
             total=stats.total,
             page=page,
             page_size=page_size,
-            has_more=page * page_size < stats.total,
+            has_more=has_more,
+            next_cursor=next_cursor,
             items=items,
         )
 

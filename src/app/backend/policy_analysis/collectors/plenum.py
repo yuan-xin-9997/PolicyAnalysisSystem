@@ -75,6 +75,7 @@ _BODY_CLASSES = frozenset(
     )
 )
 _BODY_TRAIL = re.compile(r"^(?:相关阅读|责任编辑[:：]|编辑[:：]|人民网版权所有|共产党员网 版权所有)")
+_TEASER_LINK = re.compile(r"\[\s*(?:查看)?详情\s*\]")
 _BEIJING = ZoneInfo("Asia/Shanghai")
 
 
@@ -182,7 +183,7 @@ def _publication(
 ) -> datetime | None:
     normalized_source = unicodedata.normalize("NFKC", source)
     declared = _communique_date(body) or _communique_date(normalized_source)
-    if declared is not None:
+    if declared is not None and declared != expected:
         return datetime.combine(declared, time(), _BEIJING)
     for text in (*metadata, source, body[:500]):
         normalized = unicodedata.normalize("NFKC", text)
@@ -197,7 +198,7 @@ def _publication(
                     )
                 except ValueError:
                     continue
-    if any(
+    if declared is not None or any(
         tuple(map(int, found.groups())) == (expected.year, expected.month, expected.day)
         for text in (*metadata, body[:500], source)
         for found in _DATE.finditer(unicodedata.normalize("NFKC", text))
@@ -225,7 +226,12 @@ def classify_packaged_plenum(
     bodies = []
     for scope in parser.scopes:
         body = _body_text(scope.parts)
-        if len(body) >= minimum_chars and meeting in _comparable(body[:500]) and not has_corrupted_text(body):
+        if (
+            len(body) >= minimum_chars
+            and meeting in _comparable(body[:500])
+            and not has_corrupted_text(body)
+            and _TEASER_LINK.search(unicodedata.normalize("NFKC", body)) is None
+        ):
             # Prefer a content container, then the most complete article copy.
             bodies.append((scope.priority, len(body), body))
     body = max(bodies, default=(0, 0, ""))[2]
@@ -253,6 +259,7 @@ def classify_packaged_plenum(
             "fuwu.12371.cn": "共产党员网",
             "kp.china-embassy.gov.cn": "中国驻朝鲜大使馆",
             "www.moe.gov.cn": "教育部",
+            "www.wzdj.gov.cn": "温州党建网",
         }.get(host, "官方发布机构")
 
     return Classification(

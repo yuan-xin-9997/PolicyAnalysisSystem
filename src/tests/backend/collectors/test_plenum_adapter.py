@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from policy_analysis.collectors.base import ExtractedArticle
 from policy_analysis.collectors.plenum import classify_packaged_plenum
@@ -64,6 +65,37 @@ def test_archive_timestamp_is_used_when_the_communique_has_no_parenthetical() ->
     assert result.accepted is True
     assert result.published_at is not None
     assert result.published_at.date() == date(2002, 11, 15)
+
+
+def test_archive_keeps_published_clock_on_the_same_day_as_the_communique() -> None:
+    html = f"""
+    <h1>{TITLE}</h1>
+    <div>2015年10月29日16:35 来源：新华网</div>
+    <div id="zoom">
+      <p>{TITLE}</p><p>（２０１５年１０月２９日{MEETING}通过）</p>
+      <p>{MEETING}，于２０１５年１０月２６日至２９日在北京举行。</p>
+    </div>
+    """
+    result = classify_packaged_plenum(html, _article(), URL, TITLE, date(2015, 10, 29), minimum_chars=20)
+
+    assert result.accepted
+    assert result.published_at == datetime(2015, 10, 29, 16, 35, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+
+def test_archive_rejects_a_teaser_and_its_parent_aggregation() -> None:
+    html = f"""
+    <h1>{TITLE}</h1>
+    <div class="content">
+      <p>{TITLE}</p><p>（２０１５年１０月２９日{MEETING}通过）</p>
+      <p>{MEETING}，于２０１５年１０月２６日至２９日在北京举行。</p>
+      <a href="/full">[详情]</a>
+      <p>与公报无关的现场报道及采访内容。</p>
+    </div>
+    """
+    result = classify_packaged_plenum(html, _article(), URL, TITLE, date(2015, 10, 29), minimum_chars=20)
+
+    assert not result.accepted
+    assert result.reason_code == "PLENUM_BODY_UNAVAILABLE"
 
 
 def test_unmatched_title_and_missing_body_are_rejected() -> None:

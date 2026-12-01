@@ -28,6 +28,7 @@ router = APIRouter(prefix="/api/v1/policies", tags=["policies"])
 PositiveIdPath = Annotated[int, Path(ge=1)]
 require_policies_page = require_page(PageCode.POLICIES)
 _NODE_QUERY_PARAMETERS = {
+    "cursor",
     "category_id",
     "category_code",
     "occurred_from",
@@ -134,6 +135,7 @@ def list_policy_nodes(
     occurred_from: Annotated[date | None, Query()] = None,
     occurred_to: Annotated[date | None, Query()] = None,
     updated_since: Annotated[datetime | None, Query()] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
     page: Annotated[int, Query(ge=1, le=MAX_POLICY_PAGE)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_POLICY_NODE_PAGE_SIZE)] = 100,
     order: Annotated[Literal["asc", "desc"], Query()] = "asc",
@@ -149,6 +151,7 @@ def list_policy_nodes(
         occurred_from=occurred_from,
         occurred_to=occurred_to,
         updated_since=updated_since,
+        cursor=cursor,
         page=page,
         page_size=page_size,
         order=order,

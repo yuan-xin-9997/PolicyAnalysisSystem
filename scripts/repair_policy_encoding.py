@@ -59,17 +59,17 @@ def _metadata_issues(policies: list[sqlite3.Row]) -> list[dict[str, object]]:
     return issues
 
 
-def _usable_body(candidate: str, broken: str) -> bool:
-    # A valid short error/consent page can contain Han characters. Reject very
-    # short substitutes for the original, even when their encoding is sound.
-    minimum = max(20, len(normalized_text(broken)) * 0.4)
-    return len(HAN.findall(candidate)) >= minimum and not has_corrupted_text(candidate)
+def _usable_source_body(candidate: str) -> bool:
+    # Screen out short error/consent pages after verifying source identity.
+    # Misdecoded text may be longer than the original, so its length is not
+    # evidence about the correct body.
+    return len(HAN.findall(candidate)) >= 20 and not has_corrupted_text(candidate)
 
 
-def _history_recovery(revisions: list[sqlite3.Row], broken: str) -> Recovery | None:
+def _history_recovery(revisions: list[sqlite3.Row]) -> Recovery | None:
     for revision in revisions:
         body = revision["content_text"]
-        if _usable_body(body, broken) and _sha256(body) == revision["content_hash"]:
+        if body.strip() and not has_corrupted_text(body) and _sha256(body) == revision["content_hash"]:
             return Recovery(body, revision["webfetch_artifact_id"], "revision")
     return None
 
@@ -95,10 +95,9 @@ def _network_recovery(webfetch: WebFetch, policy: sqlite3.Row) -> Recovery | Non
     except (TypeError, ValueError):
         return None
 
-    broken = policy["content_text"]
     artifact_id = policy["webfetch_artifact_id"]
     historical = _artifact_paragraphs(webfetch, collector, artifact_id)
-    if _usable_body(historical, broken):
+    if _usable_source_body(historical):
         return Recovery(historical, artifact_id, "webfetch-artifact")
 
     try:
@@ -116,15 +115,15 @@ def _network_recovery(webfetch: WebFetch, policy: sqlite3.Row) -> Recovery | Non
 
     fetched_at = datetime.now(UTC).isoformat()
     paragraphs = _artifact_paragraphs(webfetch, collector, article.artifact_id)
-    if _usable_body(paragraphs, broken):
+    if _usable_source_body(paragraphs):
         return Recovery(paragraphs, article.artifact_id, "webfetch-raw", fetched_at)
     try:
         paragraphs = collector.paragraph_body(webfetch.fetch_text(url))
     except (WebFetchClientError, ValueError):
         paragraphs = ""
-    if _usable_body(paragraphs, broken) and normalized_text(paragraphs) in normalized_text(extracted.content):
+    if _usable_source_body(paragraphs) and normalized_text(paragraphs) in normalized_text(extracted.content):
         return Recovery(paragraphs, article.artifact_id, "webfetch-paragraphs", fetched_at)
-    if _usable_body(extracted.content, broken):
+    if _usable_source_body(extracted.content):
         return Recovery(extracted.content, article.artifact_id, "webfetch-extract", fetched_at)
     return None
 
@@ -311,7 +310,7 @@ def main(argv: list[str] | None = None, *, webfetch: WebFetch | None = None) -> 
             for policy in broken:
                 policy_id = policy["id"]
                 recovery = _network_recovery(webfetch, policy) if args.refetch and webfetch else None
-                recovery = recovery or _history_recovery(revisions.get(policy_id, []), policy["content_text"])
+                recovery = recovery or _history_recovery(revisions.get(policy_id, []))
                 if recovery is None:
                     unresolved.append(policy_id)
                     continue

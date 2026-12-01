@@ -135,7 +135,7 @@ npm --prefix src/app/frontend run test:e2e
 - 点击时间点进入对应政策详情；移动端和窄屏通过时间轴区域横向滚动查看；
 - 数据来自轻量只读接口 `GET /api/v1/policies/timeline`，不返回正文；单次最多返回 10,000 条，超出时页面明确提示仅展示最早部分。
 
-「政策时间轴」标签读取 `GET /api/v1/policies/nodes`，按 `occurred_on` 排序并以类别为泳道；接口返回离散标的声明、类别目录、节点间隔与增量同步字段。页面一次最多翻页读取 20 页（每页 500 条），并在页面上注明节点之间没有观测值、不做每日或每周补值。
+「政策时间轴」标签读取 `GET /api/v1/policies/nodes`，按 `occurred_on` 排序并以类别为泳道；接口返回离散标的声明、类别目录、节点间隔与增量同步字段。页面以固定水位游标最多读取 20 页（每页 500 条）。同类同日的政策共用一个标记，打开后可逐篇选择，间隔按政策条目统计。
 
 ## 政策数据库页面
 
@@ -198,6 +198,8 @@ npm --prefix src/app/frontend run test:e2e
 `GET /api/v1/policies/nodes` 把每个可见政策视为一个事件节点，按 `occurred_on` 排序。响应中的 `series.kind=discrete_event`、`series.regular=false`、`series.frequency=irregular` 与 `series.statement` 共同声明：只有事件发生时才有观测，两个节点之间没有 0 值或前值；每个政策类别各自构成一条独立序列。`days_since_previous` 与 `series.gap_days` 给出事件间隔，方便外部系统检查密度。中央全会序列的类别代码为 `central_committee_plenum`。
 
 默认采集场景中的「中国共产党中央委员会公报」导入十六大以来 33 次全会公报的种子清单。该规则使用 `seed_only`，不配置 RSS/栏目发现入口；采集时只处理种子清单中的已核验 URL。归档页面通过公报正文中的「（YYYY年M月D日……通过）」确定事件日期，因此页面转载时间不会影响节点日期。
+
+同日原稿提供准确发布时间时，采集保留时、分、秒。十七届一中全会改用温州党建网的完整版公报。已有旧版专题摘要或二十届三中全会午夜时间的部署，可在备份数据库后运行 `.venv/bin/python -m scripts.repair_plenum_archive` 预览，确认后追加 `--apply` 定点修复。
 
 ## 政策采集后端
 

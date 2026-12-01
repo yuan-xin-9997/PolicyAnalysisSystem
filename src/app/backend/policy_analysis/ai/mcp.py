@@ -74,6 +74,7 @@ def install_mcp(app):
                 occurred_from=(str | None, None),
                 occurred_to=(str | None, None),
                 updated_since=(str | None, None),
+                cursor=(str | None, None),
                 page=(Positive, 1),
                 page_size=(int, 100),
                 order=(Literal["asc", "desc"], "asc"),

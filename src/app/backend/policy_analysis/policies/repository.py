@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date as _date
 from datetime import datetime
 
-from sqlalchemy import column, func, select, table, text
+from sqlalchemy import column, func, select, table, text, tuple_
 from sqlalchemy.orm import Session
 
 from policy_analysis.policies.models import Policy, PolicyRevision
@@ -204,10 +204,12 @@ class PolicyRepository:
         occurred_from: _date | None,
         occurred_to: _date | None,
         updated_since: datetime | None,
+        snapshot_at: datetime,
+        after: tuple[_date, int] | None,
         page: int,
         page_size: int,
         order: str,
-    ) -> tuple[list[PolicyNodeRecord], PolicyNodeStats]:
+    ) -> tuple[list[PolicyNodeRecord], PolicyNodeStats, bool]:
         """Return discrete policy events and their spacing within each category.
 
         The window function partitions by category so ``days_since_previous``
@@ -220,15 +222,16 @@ class PolicyRepository:
             partition_by=Policy.category_id,
             order_by=(occurred_on.asc(), Policy.id.asc()),
         )
-        conditions: list[object] = [Policy.merged_into_policy_id.is_(None)]
+        conditions: list[object] = [
+            Policy.merged_into_policy_id.is_(None),
+            Policy.updated_at <= snapshot_at,
+        ]
         if category_id is not None:
             conditions.append(Policy.category_id == category_id)
         if occurred_from is not None:
             conditions.append(occurred_on >= occurred_from)
         if occurred_to is not None:
             conditions.append(occurred_on <= occurred_to)
-        if updated_since is not None:
-            conditions.append(Policy.updated_at >= updated_since)
 
         events = (
             select(
@@ -253,6 +256,7 @@ class PolicyRepository:
             .subquery()
         )
         gap_days = func.julianday(events.c.occurred_on) - func.julianday(events.c.previous_on)
+        matching = () if updated_since is None else (events.c.updated_at >= updated_since,)
         summary = self._session.execute(
             select(
                 func.count(events.c.policy_id),
@@ -261,16 +265,21 @@ class PolicyRepository:
                 func.min(gap_days),
                 func.max(gap_days),
                 func.avg(gap_days),
-            )
+            ).where(*matching)
         ).one()
         ordering = (
             (events.c.occurred_on.desc(), events.c.policy_id.desc())
             if order == "desc"
             else (events.c.occurred_on.asc(), events.c.policy_id.asc())
         )
-        rows = self._session.execute(
-            select(events).order_by(*ordering).offset((page - 1) * page_size).limit(page_size)
-        ).all()
+        query = select(events).where(*matching).order_by(*ordering)
+        if after is None:
+            query = query.offset((page - 1) * page_size)
+        else:
+            key = tuple_(events.c.occurred_on, events.c.policy_id)
+            boundary = tuple_(after[0].isoformat(), after[1])
+            query = query.where(key < boundary if order == "desc" else key > boundary)
+        rows = self._session.execute(query.limit(page_size + 1)).all()
         records = [
             PolicyNodeRecord(
                 policy_id=row.policy_id,
@@ -288,7 +297,7 @@ class PolicyRepository:
                 source_code=row.source_code,
                 source_name=row.source_name,
             )
-            for row in rows
+            for row in rows[:page_size]
         ]
         stats = PolicyNodeStats(
             total=int(summary[0] or 0),
@@ -298,7 +307,7 @@ class PolicyRepository:
             max_gap_days=_node_days(summary[4]),
             mean_gap_days=round(float(summary[5]), 2) if summary[5] is not None else None,
         )
-        return records, stats
+        return records, stats, len(rows) > page_size
 
     def timeline(self, limit: int) -> tuple[list[PolicyTimelineRecord], int]:
         """Return lightweight, date-ordered points for the policy timeline."""

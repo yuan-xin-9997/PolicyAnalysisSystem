@@ -209,6 +209,39 @@ def test_fetch_text_rejects_unrecoverable_replacement_characters() -> None:
     assert failure.value.code == "WEBFETCH_TEXT_ENCODING_INVALID"
 
 
+def test_fetch_text_checks_conflicting_charset_without_replacement_characters() -> None:
+    original = '<meta charset="UTF-8"><p>政策</p>'
+    raw = original.encode("utf-8")
+    corrupted = raw.decode("gbk")
+    assert "\ufffd" not in corrupted
+    assert corrupted != original
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, content=raw, headers={"content-type": "text/html; charset=gbk"})
+        payload = _fetch_payload(body=corrupted)
+        payload["content_type"] = "text/html; charset=GBK"
+        if json.loads(request.content)["save_artifact"]:
+            payload["artifact_id"] = "art_available"
+        return httpx.Response(200, json=payload)
+
+    with _client(handler) as client:
+        assert client.fetch_text(FEED_URL) == original
+
+
+def test_fetch_text_retains_valid_html_with_private_use_font_icons() -> None:
+    original = '<span class="icon">\ue602</span><span class="icon">\ue610</span><p>中央政治局召开会议</p>'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST" and not json.loads(request.content)["save_artifact"]
+        payload = _fetch_payload(body=original)
+        payload["content_type"] = "text/html; charset=utf-8"
+        return httpx.Response(200, json=payload)
+
+    with _client(handler) as client:
+        assert client.fetch_text(FEED_URL) == original
+
+
 @pytest.mark.parametrize(
     ("status_code", "payload", "expected"),
     [

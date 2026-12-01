@@ -312,6 +312,7 @@ class PolicyNodeFeed(StrictModel):
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=MAX_POLICY_NODE_PAGE_SIZE)
     has_more: bool
+    next_cursor: str | None = None
     items: list[PolicyNodeItem]
 
 

@@ -226,6 +226,39 @@ def test_refetch_uses_saved_raw_artifact_before_fetching_a_new_article(encoding_
     assert json.loads(capsys.readouterr().out)["repairs"][0]["source"] == "webfetch-artifact"
 
 
+@pytest.mark.parametrize("use_artifact", [False, True])
+def test_restores_verified_source_when_mojibake_inflates_stored_length(
+    encoding_db, capsys, use_artifact
+) -> None:
+    from scripts.repair_policy_encoding import main
+
+    original = "新华社北京报道，会议强调推动经济持续健康发展。" * 20
+    broken = original.encode().decode("cp1252", errors="replace")
+    assert len(broken) == 3 * len(original)
+    with sqlite3.connect(encoding_db) as db:
+        db.execute(
+            "UPDATE policies SET content_text = ?, content_hash = ? WHERE id = 73",
+            (broken, _hash(broken)),
+        )
+
+    class RawArtifact(_WebFetch):
+        def fetch_artifact_text(self, artifact_id):
+            self.calls.append(("artifact", artifact_id))
+            return f'<div id="rm_txt_zw"><p>{original}</p></div>'
+
+    options = ["--db", str(encoding_db), "--policy-id", "73", "--apply"]
+    if use_artifact:
+        source = RawArtifact()
+        assert main([*options, "--refetch"], webfetch=source) == 0
+        assert json.loads(capsys.readouterr().out)["repairs"][0]["source"] == "webfetch-artifact"
+        assert source.calls == [("artifact", "before")]
+    else:
+        _history(encoding_db, original, "verified-revision")
+        assert main(options) == 0
+        assert json.loads(capsys.readouterr().out)["repairs"][0]["source"] == "revision"
+    assert _policy(encoding_db)[2:4] == (original, _hash(original))
+
+
 def test_apply_preserves_newer_content_after_refetch_race(encoding_db, capsys) -> None:
     from scripts.repair_policy_encoding import main
 

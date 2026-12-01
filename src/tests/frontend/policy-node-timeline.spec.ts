@@ -87,7 +87,7 @@ function feed(): PolicyNodeFeed {
   }
 }
 
-async function renderTimeline() {
+async function renderTimeline(cached = false) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -101,19 +101,34 @@ async function renderTimeline() {
   })
   await router.push('/graph')
   await router.isReady()
-  const wrapper = mount(PolicyNodeTimeline, {
+  const component = cached
+    ? {
+        components: { PolicyNodeTimeline },
+        data: () => ({ showTimeline: true }),
+        template: '<KeepAlive><PolicyNodeTimeline v-if="showTimeline" /></KeepAlive>',
+      }
+    : PolicyNodeTimeline
+  const wrapper = mount(component, {
     attachTo: document.body,
     global: { plugins: [router] },
   })
   return { router, wrapper }
 }
 
-function chartOption(wrapper: VueWrapper): {
-  series: Array<{ name: string; data: Array<{ value: [string, string] }> }>
-} {
-  return wrapper.findComponent({ name: 'BaseChartStub' }).props('option') as {
-    series: Array<{ name: string; data: Array<{ value: [string, string] }> }>
-  }
+interface ChartOption {
+  useUTC: boolean
+  series: Array<{ name: string; data: Array<{ value: [number, string] }> }>
+}
+
+function chartOption(wrapper: VueWrapper): ChartOption {
+  return wrapper.findComponent({ name: 'BaseChartStub' }).props('option') as ChartOption
+}
+
+function clickPoint(point: ChartOption['series'][number]['data'][number]): void {
+  const handler = chart.on.mock.calls.filter(([name]) => name === 'click').at(-1)?.[1] as (
+    params: unknown,
+  ) => void
+  handler({ data: point })
 }
 
 describe('政策节点时间轴', () => {
@@ -133,17 +148,18 @@ describe('政策节点时间轴', () => {
     expect(screen.getByText(/离散标的/)).toBeInTheDocument()
 
     const option = chartOption(result.wrapper)
+    expect(option.useUTC).toBe(true)
     expect(option.series.map((series) => series.name)).toEqual([
       '中央政治局会议',
       '中国共产党中央委员会公报',
     ])
     expect(option.series[0].data.map((point) => point.value[0])).toEqual([
-      '2026-07-30',
-      '2026-10-23',
+      Date.parse('2026-07-30T00:00:00Z'),
+      Date.parse('2026-10-23T00:00:00Z'),
     ])
     expect(option.series[1].data.map((point) => point.value[0])).toEqual([
-      '2022-10-23',
-      '2023-02-28',
+      Date.parse('2022-10-23T00:00:00Z'),
+      Date.parse('2023-02-28T00:00:00Z'),
     ])
   })
 
@@ -173,15 +189,83 @@ describe('政策节点时间轴', () => {
     const result = await renderTimeline()
     await screen.findByText('2 个类别 · 4 个节点 · 2022-10-23 → 2026-10-23')
 
-    const handler = chart.on.mock.calls.find(([name]) => name === 'click')?.[1] as (
-      params: unknown,
-    ) => void
     const push = vi.spyOn(result.router, 'push')
-    handler({ data: { policy: feed().items[0] } })
+    clickPoint(chartOption(result.wrapper).series[1].data[0])
 
     await waitFor(() => {
       expect(push).toHaveBeenCalledWith({ name: 'policy-detail', params: { policyId: 11 } })
     })
+  })
+
+  it('同类别同日的节点保留零天间隔，点击标记可选择每篇政策', async () => {
+    const data = feed()
+    data.categories = [plenum]
+    data.items = [
+      nodeItem(11, '2022-10-23', '第一份政策公报', plenum, null),
+      nodeItem(12, '2022-10-23', '第二份政策公报', plenum, 0),
+    ]
+    data.total = data.items.length
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(data)))
+    const { router, wrapper } = await renderTimeline()
+
+    expect(await screen.findByText('同类事件间隔 0–0 天（平均 0.0 天）')).toBeInTheDocument()
+    const points = chartOption(wrapper).series[0].data
+    expect(points).toHaveLength(1)
+    clickPoint(points[0])
+
+    expect(await screen.findByRole('link', { name: '第一份政策公报' })).toHaveAttribute('href', '/policies/11')
+    const second = screen.getByRole('link', { name: '第二份政策公报' })
+    expect(second).toHaveAttribute('href', '/policies/12')
+    await fireEvent.click(second)
+    await waitFor(() => expect(router.currentRoute.value.path).toBe('/policies/12'))
+  })
+
+  it('接口返回游标时，使用同一分页窗口读取后续节点', async () => {
+    const data = feed()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        ...data, items: data.items.slice(0, 2), has_more: true, next_cursor: 'fixed-window',
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        ...data, items: data.items.slice(2), page: 2, next_cursor: null,
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    await renderTimeline()
+
+    expect(await screen.findByText('4 个节点', { selector: '.count-chip' })).toBeInTheDocument()
+    const second = new URL(String(fetchMock.mock.calls[1][0]), location.origin)
+    expect(second.searchParams.get('cursor')).toBe('fixed-window')
+    expect(second.searchParams.has('page')).toBe(false)
+  })
+
+  it('未升级的节点接口仍可用页码读取后续节点', async () => {
+    const data = feed()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ...data, items: data.items.slice(0, 2), has_more: true }))
+      .mockResolvedValueOnce(jsonResponse({ ...data, items: data.items.slice(2), page: 2 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await renderTimeline()
+
+    expect(await screen.findByText('4 个节点', { selector: '.count-chip' })).toBeInTheDocument()
+    const second = new URL(String(fetchMock.mock.calls[1][0]), location.origin)
+    expect(second.searchParams.get('page')).toBe('2')
+  })
+
+  it('重新激活缓存时间轴后刷新节点，并保留已选类别', async () => {
+    const latest = feed()
+    latest.items.push(nodeItem(23, '2026-12-01', '新收录的政治局会议通稿', politburo, 39))
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse(feed()))
+      .mockResolvedValueOnce(jsonResponse(latest)))
+    const { wrapper } = await renderTimeline(true)
+    await screen.findByText('4 个节点', { selector: '.count-chip' })
+    await fireEvent.click(screen.getByRole('checkbox', { name: /中国共产党中央委员会公报/ }))
+
+    await wrapper.setData({ showTimeline: false })
+    await wrapper.setData({ showTimeline: true })
+
+    expect(await screen.findByText('1 个类别 · 3 个节点 · 2026-07-30 → 2026-12-01')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /中国共产党中央委员会公报/ })).not.toBeChecked()
   })
 
   it('加载失败时显示错误并可重试', async () => {
