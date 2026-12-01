@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ECharts, EChartsOption } from 'echarts'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError, apiRequest } from '../../api/client'
@@ -38,7 +38,10 @@ const items = ref<PolicyNodeItem[]>([])
 const categories = ref<PolicyNodeCategory[]>([])
 const statement = ref('')
 const selectedIds = ref<number[]>([])
+const chartCard = ref<HTMLElement | null>(null)
+const chartWidth = ref(0)
 let chartInstance: ECharts | null = null
+let cardObserver: ResizeObserver | null = null
 
 const colorById = computed(() => {
   const map = new Map<number, string>()
@@ -80,9 +83,28 @@ const chartLabel = computed(
   () =>
     `政策节点时间轴，${categoryCount.value} 个类别，${nodeCount.value} 个节点；${rangeLabel.value}`,
 )
+const compact = computed(() => chartWidth.value > 0 && chartWidth.value < 560)
 const chartHeight = computed(() =>
-  Math.max(300, selectedCategories.value.length * 54 + 124),
+  compact.value
+    ? Math.max(210, selectedCategories.value.length * 44 + 92)
+    : Math.max(300, selectedCategories.value.length * 54 + 124),
 )
+
+watch(chartCard, (element) => {
+  cardObserver?.disconnect()
+  cardObserver = null
+  if (!element) {
+    chartWidth.value = 0
+    return
+  }
+  chartWidth.value = Math.floor(element.clientWidth)
+  if (typeof ResizeObserver === 'undefined') return
+  cardObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width
+    if (typeof width === 'number') chartWidth.value = Math.floor(width)
+  })
+  cardObserver.observe(element)
+})
 const option = computed<EChartsOption>(() => {
   const laneNames = selectedCategories.value.map((category) => category.name)
   const timestamps = selectedItems.value
@@ -91,6 +113,12 @@ const option = computed<EChartsOption>(() => {
   const first = timestamps.length ? Math.min(...timestamps) : null
   const last = timestamps.length ? Math.max(...timestamps) : null
   const padding = first !== null && last !== null ? Math.max((last - first) * 0.02, 15 * DAY_MS) : 0
+  const span = first !== null && last !== null ? last - first : 0
+  // On a narrow axis a month label per tick collides; long ranges fall back
+  // to years and ECharts drops any label that still cannot fit.
+  const yearOnly = span > 2 * 365 * DAY_MS
+  const axisFormatter = (value: number) =>
+    formatBeijingDate(value).slice(0, yearOnly ? 4 : 7)
   const series = selectedCategories.value.map((category) => ({
     name: category.name,
     type: 'scatter' as const,
@@ -109,7 +137,9 @@ const option = computed<EChartsOption>(() => {
   }))
   return {
     animation: false,
-    grid: { left: 156, right: 28, top: 22, bottom: 86 },
+    grid: compact.value
+      ? { left: 92, right: 12, top: 16, bottom: 62 }
+      : { left: 156, right: 28, top: 22, bottom: 86 },
     tooltip: {
       trigger: 'item',
       formatter: (params: unknown) => {
@@ -131,19 +161,34 @@ const option = computed<EChartsOption>(() => {
       type: 'time',
       min: first === null ? undefined : first - padding,
       max: last === null ? undefined : last + padding,
-      axisLabel: { formatter: (value: number) => formatBeijingDate(value).slice(0, 7) },
+      axisLabel: {
+        formatter: axisFormatter,
+        hideOverlap: true,
+        fontSize: compact.value ? 10 : 12,
+      },
+      splitNumber: compact.value ? 4 : 6,
       splitLine: { show: true, lineStyle: { color: '#e5ece7', type: 'dashed' } },
     },
     yAxis: {
       type: 'category',
       data: laneNames,
       inverse: true,
-      axisLabel: { width: 140, overflow: 'truncate' },
+      axisLabel: {
+        width: compact.value ? 78 : 140,
+        overflow: 'truncate',
+        fontSize: compact.value ? 11 : 12,
+      },
       splitLine: { show: true, lineStyle: { color: '#f0f4f1' } },
     },
     dataZoom: [
       { type: 'inside' },
-      { type: 'slider', height: 16, bottom: 10, borderColor: '#dce5de', fillerColor: 'rgba(31,111,92,0.12)' },
+      {
+        type: 'slider',
+        height: compact.value ? 14 : 16,
+        bottom: compact.value ? 6 : 10,
+        borderColor: '#dce5de',
+        fillerColor: 'rgba(31,111,92,0.12)',
+      },
     ],
     series,
   }
@@ -216,6 +261,8 @@ async function loadNodes(): Promise<void> {
 
 onMounted(loadNodes)
 onBeforeUnmount(() => {
+  cardObserver?.disconnect()
+  cardObserver = null
   chartInstance?.off('click', onPointClick)
   chartInstance = null
 })
@@ -275,7 +322,7 @@ onBeforeUnmount(() => {
       </section>
 
       <p v-if="nodeCount === 0" class="state-card">请至少选择一个类别。</p>
-      <div v-else class="node-chart-card">
+      <div v-else ref="chartCard" class="node-chart-card">
         <BaseChart
           :option="option"
           role="img"
@@ -294,8 +341,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.node-timeline { display: grid; gap: 0.85rem; }
-.node-timeline-header { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.node-timeline { display: grid; gap: 0.85rem; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.node-timeline-header { display: flex; align-items: start; justify-content: space-between; gap: 0.75rem; }
+.node-timeline-header > div { flex: 1 1 auto; min-width: 0; }
 .node-timeline-header h2 { margin: 0; font-size: 1.15rem; }
 .node-timeline-header p { margin: 0.35rem 0 0; color: #4d645a; font-size: 0.9rem; }
 .node-toolbar {
@@ -341,7 +389,21 @@ onBeforeUnmount(() => {
 }
 .node-summary-label { margin-right: 0.5rem; color: #4d645a; }
 .node-gap { color: #245384; }
-.node-chart-card { border: 1px solid #dce5de; border-radius: 10px; padding: 0.35rem; background: #fff; }
+.node-chart-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #dce5de;
+  border-radius: 10px;
+  padding: 0.35rem;
+  background: #fff;
+}
 .node-discrete-note, .node-source-note { margin: 0; color: #4d645a; font-size: 0.82rem; }
 .node-discrete-note { color: #774207; }
+@media (max-width: 640px) {
+  .node-category input[type='checkbox'] { width: 18px; min-height: 18px; margin-top: 3px; }
+  .node-category { min-height: 30px; align-items: flex-start; white-space: normal; }
+  .node-category > span:not(.category-dot) { min-width: 0; overflow-wrap: anywhere; }
+  .category-dot { margin-top: 5px; }
+  .node-category-list { gap: 0.3rem 0.8rem; }
+}
 </style>

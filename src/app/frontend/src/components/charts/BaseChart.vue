@@ -8,6 +8,7 @@ const emit = defineEmits<{ ready: [chart: echarts.ECharts] }>()
 
 const container = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
+let resizeObserver: ResizeObserver | null = null
 
 function render(): void {
   if (chart) {
@@ -25,6 +26,12 @@ onMounted(() => {
     render()
     emit('ready', chart)
     window.addEventListener('resize', handleResize)
+    // The chart must follow its container, not only the window: sidebars,
+    // tabs and responsive grids change the available width in place.
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => chart?.resize())
+      resizeObserver.observe(container.value)
+    }
   }
 })
 
@@ -36,6 +43,8 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  resizeObserver?.disconnect()
+  resizeObserver = null
   chart?.dispose()
   chart = null
 })
@@ -44,3 +53,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="container" class="chart-container"></div>
 </template>
+
+<style scoped>
+.chart-container { width: 100% !important; }
+</style>

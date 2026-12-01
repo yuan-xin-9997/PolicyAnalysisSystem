@@ -41,3 +41,40 @@ for (const width of [320, 390, 768]) {
     expect(filterButtonHeight).toBeGreaterThanOrEqual(44)
   })
 }
+
+for (const width of [320, 390]) {
+  test(`政策时间轴在 ${width}px 视口不产生横向滚动且图表随容器收缩`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await installMockApi(page)
+    await page.goto('/login')
+    await page.getByLabel('用户名').fill('admin')
+    await page.getByLabel('密码').fill('admin123')
+    await page.getByRole('button', { name: '登录' }).click()
+    await expect(page.getByRole('link', { name: /政策数据库/ })).toBeVisible()
+
+    await page.goto('/graph')
+    await page.getByRole('tab', { name: '政策时间轴' }).click()
+    await expect(page.getByRole('heading', { name: '政策时间轴' })).toBeVisible()
+    await expect(page.locator('.node-summary')).toBeVisible()
+    await expect(page.locator('.node-chart-card canvas')).toBeVisible()
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    const sizes = await page.evaluate(() => {
+      const card = document.querySelector('.node-chart-card')
+      const canvas = card?.querySelector('canvas')
+      return {
+        card: card?.getBoundingClientRect().width ?? 0,
+        canvas: canvas?.getBoundingClientRect().width ?? 0,
+      }
+    })
+    expect(sizes.card).toBeLessThanOrEqual(width)
+    expect(sizes.canvas).toBeLessThanOrEqual(sizes.card)
+    if (width <= 390) {
+      await expect(page.getByRole('button', { name: '全选' })).toBeVisible()
+    }
+  })
+}
