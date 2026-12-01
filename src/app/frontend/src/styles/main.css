@@ -191,7 +191,14 @@ button:disabled { cursor: not-allowed; opacity: .62; }
 .sentiment-filter { flex: 0 0 230px; }
 .sentiment-chart-card { padding: 8px 6px 0; border: 1px solid #edf1ee; border-radius: 12px; background: #fff; }
 .sentiment-chart-card .chart-container { height: 420px; }
-.sentiment-hint { margin: 8px 0 0; color: #65736d; font-size: 12px; }
+.sentiment-hint { margin: 8px 0 0; color: #65736d; font-size: 12px; line-height: 1.6; }
+.sentiment-focus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border: 1px solid #e1e7e2; border-radius: 10px; background: #f8faf8; font-size: 13px; }
+.sentiment-focus.muted { color: #65736d; }
+.sentiment-focus-copy { display: grid; gap: 3px; min-width: 0; }
+.sentiment-focus-copy strong { color: #153c32; font-size: 13px; overflow-wrap: anywhere; }
+.sentiment-focus-copy span { color: #65736d; font-size: 12px; }
+.sentiment-focus-link { flex: none; padding: 6px 10px; border: 1px solid #21604e; border-radius: 8px; color: #21604e; font-weight: 700; text-decoration: none; }
+.sentiment-focus-link:hover { color: #fff; background: #21604e; }
 .sentiment-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .sentiment-count { padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .sentiment-count.development { color: #8a4b08; background: #fff0df; }

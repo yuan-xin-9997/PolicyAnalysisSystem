@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ECharts, EChartsOption } from 'echarts'
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import type { PolicySentimentPoint } from '../../api/types'
 import { formatBeijingDate } from '../../utils/time'
@@ -12,6 +12,21 @@ const emit = defineEmits<{
   selectPolicy: [policyId: number]
 }>()
 let chartInstance: ECharts | null = null
+let cardObserver: ResizeObserver | null = null
+const chartCard = ref<HTMLElement | null>(null)
+const chartWidth = ref(0)
+const compact = computed(() => chartWidth.value > 0 && chartWidth.value < 560)
+const DOUBLE_TAP_MS = 400
+let lastTap: { policyId: number; at: number } | null = null
+let lastOpen: { policyId: number; at: number } | null = null
+
+function openPolicy(policyId: number): void {
+  const now = Date.now()
+  // Desktop fires click twice and dblclick; emit once for the same gesture.
+  if (lastOpen && lastOpen.policyId === policyId && now - lastOpen.at < 600) return
+  lastOpen = { policyId, at: now }
+  emit('openPolicy', policyId)
+}
 
 function bindChart(chart: ECharts): void {
   chartInstance = chart
@@ -21,15 +36,43 @@ function bindChart(chart: ECharts): void {
 
 function onClick(params: unknown): void {
   const data = (params as { data?: ScatterData }).data
-  if (data?.policy) emit('selectPolicy', data.policy.policy_id)
+  if (!data?.policy) return
+  const policyId = data.policy.policy_id
+  emit('selectPolicy', policyId)
+  // Touch screens deliver taps as click events, not a dblclick event.
+  const now = Date.now()
+  if (lastTap && lastTap.policyId === policyId && now - lastTap.at <= DOUBLE_TAP_MS) {
+    lastTap = null
+    openPolicy(policyId)
+    return
+  }
+  lastTap = { policyId, at: now }
 }
 
 function onDoubleClick(params: unknown): void {
   const data = (params as { data?: ScatterData }).data
-  if (data?.policy) emit('openPolicy', data.policy.policy_id)
+  if (data?.policy) openPolicy(data.policy.policy_id)
 }
 
+watch(chartCard, (element) => {
+  cardObserver?.disconnect()
+  cardObserver = null
+  if (!element) {
+    chartWidth.value = 0
+    return
+  }
+  chartWidth.value = Math.floor(element.clientWidth)
+  if (typeof ResizeObserver === 'undefined') return
+  cardObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width
+    if (typeof width === 'number') chartWidth.value = Math.floor(width)
+  })
+  cardObserver.observe(element)
+})
+
 onBeforeUnmount(() => {
+  cardObserver?.disconnect()
+  cardObserver = null
   chartInstance?.off('click', onClick)
   chartInstance?.off('dblclick', onDoubleClick)
   chartInstance = null
@@ -57,6 +100,10 @@ const option = computed<EChartsOption>(() => {
   const first = timestamps.length ? Math.min(...timestamps) : Date.now() - 30 * 86_400_000
   const last = timestamps.length ? Math.max(...timestamps) : Date.now() + 30 * 86_400_000
   const padding = Math.max((last - first) * 0.03, 30 * 86_400_000)
+  const span = last - first
+  const yearOnly = span > 2 * 365 * 86_400_000
+  const axisFormatter = (value: number) =>
+    formatBeijingDate(value).slice(0, yearOnly ? 4 : 7)
   const ordered = [...props.items].sort(
     (left, right) =>
       left.occurred_on.localeCompare(right.occurred_on) || left.policy_id - right.policy_id,
@@ -79,10 +126,20 @@ const option = computed<EChartsOption>(() => {
   }))
   return {
     animation: false,
-    grid: { left: 66, right: 28, top: 48, bottom: 64 },
-    legend: { top: 0, right: 10, data: ['发展', '安全', '均衡'] },
+    grid: compact.value
+      ? { left: 46, right: 12, top: 44, bottom: 58 }
+      : { left: 66, right: 28, top: 48, bottom: 64 },
+    legend: {
+      top: 0,
+      ...(compact.value
+        ? { left: 0, right: 0, itemWidth: 10, itemGap: 10, textStyle: { fontSize: 11 } }
+        : { right: 10 }),
+      data: ['发展', '安全', '均衡'],
+    },
     tooltip: {
       trigger: 'item',
+      confine: true,
+      extraCssText: 'max-width: min(280px, 78vw); white-space: normal;',
       formatter: (params: TooltipParams) => {
         const policy = params.data?.policy
         if (!policy) return ''
@@ -106,8 +163,11 @@ const option = computed<EChartsOption>(() => {
       min: first - padding,
       max: last + padding,
       axisLabel: {
-        formatter: (value: number) => formatBeijingDate(value).slice(0, 7),
+        formatter: axisFormatter,
+        hideOverlap: true,
+        fontSize: compact.value ? 10 : 12,
       },
+      splitNumber: compact.value ? 4 : 6,
       splitLine: { show: false },
     },
     yAxis: {
@@ -127,7 +187,12 @@ const option = computed<EChartsOption>(() => {
     },
     dataZoom: [
       { type: 'inside', xAxisIndex: 0 },
-      { type: 'slider', xAxisIndex: 0, height: 16, bottom: 8 },
+      {
+        type: 'slider',
+        xAxisIndex: 0,
+        height: compact.value ? 14 : 16,
+        bottom: compact.value ? 4 : 8,
+      },
     ],
     series: [
       {
@@ -163,5 +228,11 @@ function escapeHtml(value: string): string {
 </script>
 
 <template>
-  <BaseChart :option="option" @ready="bindChart" />
+  <div ref="chartCard" class="sentiment-chart">
+    <BaseChart :option="option" @ready="bindChart" />
+  </div>
 </template>
+
+<style scoped>
+.sentiment-chart { min-width: 0; width: 100%; }
+</style>

@@ -65,6 +65,12 @@ const selectedKeywordCategory = computed(
     ) ?? null,
 )
 
+const selectedSentimentPolicy = computed(() => {
+  const id = chartSelection.value?.policyId
+  if (id === undefined) return null
+  return sentiment.value?.items.find((item) => item.policy_id === id) ?? null
+})
+
 const sentimentBreakdown = computed(() => {
   const counts = { 发展: 0, 安全: 0, 均衡: 0 }
   for (const item of sentiment.value?.items ?? []) {
@@ -372,7 +378,31 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
             @select-policy="chartSelection = { policyId: $event }"
           />
         </div>
-        <p class="sentiment-hint">单击经济会议圆点查看措辞对照。双击圆点打开政策详情。</p>
+        <p class="sentiment-hint">
+          点击圆点选中政策并联动下方措辞对照；选中后可点「查看政策详情」打开原文。移动端双击圆点也会直接打开，桌面端同样支持双击。
+        </p>
+        <div class="sentiment-focus" :class="{ muted: !selectedSentimentPolicy }">
+          <template v-if="selectedSentimentPolicy">
+            <span class="sentiment-focus-copy">
+              <strong>{{ selectedSentimentPolicy.title }}</strong>
+              <span>
+                {{ selectedSentimentPolicy.occurred_on }} · {{ selectedSentimentPolicy.label }}（{{
+                  selectedSentimentPolicy.score > 0 ? '+' : ''
+                }}{{ selectedSentimentPolicy.score }}）
+              </span>
+            </span>
+            <RouterLink
+              class="sentiment-focus-link"
+              :to="{
+                name: 'policy-detail',
+                params: { policyId: selectedSentimentPolicy.policy_id },
+              }"
+            >
+              查看政策详情
+            </RouterLink>
+          </template>
+          <span v-else>点击圆点选中一个政策后，可在这里打开详情。</span>
+        </div>
         <div class="sentiment-summary" aria-live="polite">
           <span class="sentiment-count development">发展 {{ sentimentBreakdown.发展 }} 篇</span>
           <span class="sentiment-count security">安全 {{ sentimentBreakdown.安全 }} 篇</span>

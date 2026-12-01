@@ -41,7 +41,9 @@ watch(() => props.chartSelection, (selection) => {
   if (selection && report.value?.meetings.some((item) => item.policy_id === selection.policyId)) {
     selected.value = selection.policyId
     void load()
-    document.getElementById('meeting-wording-title')?.scrollIntoView?.({ block: 'start' })
+    // Do not auto-scroll: the page jump moved the chart away between the
+    // two clicks of a double-click/double-tap and made it impossible to open
+    // the policy on touch screens.
   }
 })
 onMounted(() => void load())

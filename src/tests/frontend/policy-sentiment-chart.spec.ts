@@ -69,3 +69,40 @@ describe('政策情绪图', () => {
     expect(wrapper.emitted('openPolicy')).toEqual([[9]])
   })
 })
+
+describe('政策情绪图触屏交互', () => {
+  function handlers(wrapper: ReturnType<typeof mount>) {
+    void wrapper
+    const find = (name: string) =>
+      chart.on.mock.calls.find(([event]) => event === name)?.[1] as
+        | ((params: unknown) => void)
+        | undefined
+    return { click: find('click'), dblclick: find('dblclick') }
+  }
+
+  it('触屏两次点击同一圆点打开政策，单次点击只选中', async () => {
+    const wrapper = mount(PolicySentimentChart, { props: { items: [...points] } })
+    await nextTick()
+    const { click } = handlers(wrapper)
+    expect(click).toBeTypeOf('function')
+
+    click?.({ data: { policy: points[0] } })
+    expect(wrapper.emitted('selectPolicy')).toEqual([[9]])
+    expect(wrapper.emitted('openPolicy')).toBeUndefined()
+
+    click?.({ data: { policy: points[0] } })
+    expect(wrapper.emitted('openPolicy')).toEqual([[9]])
+  })
+
+  it('双击不同圆点不会误判为触屏双击', async () => {
+    const wrapper = mount(PolicySentimentChart, { props: { items: [...points] } })
+    await nextTick()
+    const { click } = handlers(wrapper)
+
+    click?.({ data: { policy: points[0] } })
+    click?.({ data: { policy: points[1] } })
+
+    expect(wrapper.emitted('openPolicy')).toBeUndefined()
+    expect(wrapper.emitted('selectPolicy')).toEqual([[9], [26]])
+  })
+})
