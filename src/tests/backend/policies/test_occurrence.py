@@ -148,3 +148,45 @@ def test_politburo_meeting_date_beats_announced_plenum_range() -> None:
     )
 
     assert occurred == date(2013, 10, 29)
+
+
+def test_announced_plenum_range_does_not_override_earlier_dateline() -> None:
+    occurred = derive_occurred_on(
+        "中共中央政治局召开会议 讨论拟提请十七届六中全会审议的文件",
+        (
+            "中共中央政治局召开会议 讨论拟提请十七届六中全会审议的文件\n"
+            "新华网北京9月26日电 中共中央政治局今天召开会议，讨论十七届五中全会以来"
+            "中央政治局的工作。会议决定，中国共产党第十七届中央委员会第六次全体会议"
+            "于10月15日至18日在北京召开。"
+        ),
+        datetime(2011, 9, 26, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2011, 9, 26)
+
+
+def test_plenum_range_closing_day_wins_over_publication_dateline() -> None:
+    occurred = derive_occurred_on(
+        "中国共产党第十八届中央委员会第六次全体会议公报",
+        (
+            "新华社北京10月27日电 中国共产党第十八届中央委员会第六次全体会议，"
+            "于2016年10月24日至27日在北京举行。"
+        ),
+        datetime(2016, 10, 27, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2016, 10, 27)
+
+
+def test_quoted_old_meeting_date_does_not_override_dateline() -> None:
+    occurred = derive_occurred_on(
+        "中共中央决定给予薄熙来开除党籍、开除公职处分",
+        (
+            "新华网北京9月28日电 9月28日，中共中央政治局会议审议并通过中共中央纪律"
+            "检查委员会《关于薄熙来严重违纪案的审查报告》。2012年4月10日，中共中央"
+            "政治局召开会议，听取有关案件复查情况的汇报。"
+        ),
+        datetime(2012, 9, 28, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2012, 9, 28)

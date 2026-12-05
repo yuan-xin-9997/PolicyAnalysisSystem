@@ -58,7 +58,7 @@ _MEETING_DATE_RANGE = re.compile(
     r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日至(?:(\d{1,2})月)?(\d{1,2})日"
     r"[^。；\n]{0,12}?(?:召开|主持召开|举行|举办|主持)"
 )
-_DATELINE = re.compile(r"新华社[^\d，。；\s]{0,16}\s*(\d{1,2})月(\d{1,2})日电")
+_DATELINE = re.compile(r"(?:新华社|新华网)[^\d，。；\s]{0,16}\s*(\d{1,2})月(\d{1,2})日电")
 _CHINESE_DATE = re.compile(r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日")
 _ISO_DATE = re.compile(r"(20\d{2})-(\d{1,2})-(\d{1,2})")
 _DOCUMENT_HEADER = re.compile(r"[（(]([^）)]{0,500}?(?:发布|印发|批准)[^）)]{0,200})[）)]")
@@ -142,26 +142,41 @@ def derive_occurred_on(
     is_meeting = any(marker in cleaned_title for marker in _MEETING_MARKERS)
 
     if is_meeting:
-        # A readout often mentions a later plenum ("会议决定，三中全会于
-        # 11月9日至12日在北京召开") before the meeting date itself only appears
-        # in the first sentence. Choose whichever meeting phrase starts first,
-        # so the report is dated to the Politburo meeting and not to the plenum
-        # it announces.
         single = _MEETING_DATE.search(lead)
         ranged = _MEETING_DATE_RANGE.search(lead)
-        earliest = min(
-            (match for match in (single, ranged) if match is not None),
-            key=lambda match: match.start(),
-            default=None,
-        )
-        if earliest is not None:
-            if earliest.re is _MEETING_DATE_RANGE:
-                year, month, _start_day, end_month, end_day = earliest.groups()
-                resolved = _resolve_date((year, end_month or month, end_day), published_date)
-            else:
-                resolved = _resolve_date(earliest.groups(), published_date)
-            if resolved is not None:
-                return resolved
+        dateline = _DATELINE.search(lead)
+
+        dateline_date = None
+        if dateline is not None:
+            dateline_date = _resolve_date((None, *dateline.groups()), published_date)
+
+        single_date = None
+        if single is not None:
+            single_date = _resolve_date(single.groups(), published_date)
+            # A date inside a range ("10月15日至18日召开") is the closing day of
+            # that range, not a separate meeting date.
+            if ranged is not None and ranged.start() <= single.start() < ranged.end():
+                single_date = None
+
+        # A date mentioned far from the wire dateline belongs to another
+        # meeting quoted in the body (e.g. an April meeting mentioned in a
+        # September readout), not to this report.
+        if single_date is not None and (
+            dateline_date is None or abs((single_date - dateline_date).days) <= 7
+        ):
+            return single_date
+
+        if ranged is not None:
+            year, month, _start_day, end_month, end_day = ranged.groups()
+            range_end = _resolve_date((year, end_month or month, end_day), published_date)
+            # A range ending on/before the dateline is the meeting being
+            # reported (a plenum that already closed); a range after the
+            # dateline is a future meeting the report announces.
+            if range_end is not None and (dateline_date is None or range_end <= dateline_date):
+                return range_end
+
+        if dateline_date is not None:
+            return dateline_date
 
     if policy_event_signature(title)[0] == "document":
         resolved = _document_header_date(content, published_date)

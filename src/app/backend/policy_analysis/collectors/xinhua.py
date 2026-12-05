@@ -546,8 +546,15 @@ class _ParagraphParser(HTMLParser):
                 self._active.append(container_index)
             self._open.append((lowered, container_index))
         elif lowered == "p":
+            # Old Xinhua pages open ``<P>`` without closing the previous one:
+            # flush first so an unclosed paragraph is not lost.
+            self._flush_paragraph()
             self._in_p = True
             self._text = []
+        elif lowered == "br" and self._in_p:
+            # Old headlines separate title lines with ``<BR>`` instead of
+            # spaces; keep a separator so the title stays readable.
+            self._text.append(" ")
 
     def handle_data(self, data: str) -> None:
         if self._in_p:
@@ -555,15 +562,10 @@ class _ParagraphParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         lowered = tag.casefold()
-        if lowered == "p" and self._in_p:
-            self._in_p = False
-            text = " ".join("".join(self._text).split())
-            if text:
-                self._all.append(text)
-                for index in self._active:
-                    self._groups[index].append(text)
-            self._text = []
-        elif lowered in {"div", "article"}:
+        if lowered == "p":
+            self._flush_paragraph()
+        elif lowered in {"div", "article", "td", "table"}:
+            self._flush_paragraph()
             # Tolerate malformed markup by popping back to the matching open tag.
             for position in range(len(self._open) - 1, -1, -1):
                 open_tag, container_index = self._open[position]
@@ -572,6 +574,17 @@ class _ParagraphParser(HTMLParser):
                     if container_index is not None:
                         self._active.remove(container_index)
                     break
+
+    def _flush_paragraph(self) -> None:
+        if not self._in_p:
+            return
+        self._in_p = False
+        text = " ".join("".join(self._text).split())
+        if text:
+            self._all.append(text)
+            for index in self._active:
+                self._groups[index].append(text)
+        self._text = []
 
     def paragraphs(self) -> list[str]:
         candidates = [(index, group) for index, group in enumerate(self._groups) if group]
