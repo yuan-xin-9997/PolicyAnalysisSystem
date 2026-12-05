@@ -53,11 +53,37 @@ def write_manifest(path: Path, value: object) -> Path:
     return path
 
 
-def test_default_seed_manifest_has_verified_multi_year_inventory() -> None:
+def test_default_seed_manifest_has_verified_five_year_inventory() -> None:
     entries = load_seed_manifest()
 
     assert isinstance(entries, tuple)
-    assert len(entries) == 150
+    assert len(entries) == 52
+    assert Counter(entry.expected_published_date.year for entry in entries) == {
+        2021: 4,
+        2022: 9,
+        2023: 10,
+        2024: 11,
+        2025: 11,
+        2026: 7,
+    }
+    assert entries[0].expected_published_date.isoformat() == "2021-08-31"
+    assert entries[-1].expected_published_date.isoformat() == "2026-08-28"
+    assert (
+        sum(
+            entry.expected_published_date.year == 2025 and entry.expected_published_date.month == 12
+            for entry in entries
+        )
+        == 2
+    )
+    assert all(entry.is_verified for entry in entries)
+
+
+def test_politburo_people_manifest_covers_every_meeting_since_2012() -> None:
+    from policy_analysis.sources.bootstrap import POLITBURO_PEOPLE_SPEC, load_seed_manifest
+
+    entries = load_seed_manifest(spec=POLITBURO_PEOPLE_SPEC)
+
+    assert len(entries) == 98
     assert Counter(entry.expected_published_date.year for entry in entries) == {
         2012: 1,
         2013: 10,
@@ -68,23 +94,13 @@ def test_default_seed_manifest_has_verified_multi_year_inventory() -> None:
         2018: 13,
         2019: 11,
         2020: 11,
-        2021: 8,
-        2022: 9,
-        2023: 10,
-        2024: 11,
-        2025: 11,
-        2026: 7,
+        2021: 4,
     }
     assert entries[0].expected_published_date.isoformat() == "2012-11-17"
-    assert entries[-1].expected_published_date.isoformat() == "2026-08-28"
-    assert (
-        sum(
-            entry.expected_published_date.year == 2025 and entry.expected_published_date.month == 12
-            for entry in entries
-        )
-        == 2
-    )
+    assert entries[-1].expected_published_date.isoformat() == "2021-06-01"
     assert all(entry.is_verified for entry in entries)
+    assert all("政治局" in entry.expected_title for entry in entries)
+    assert all("people.com.cn" in entry.url for entry in entries)
 
 
 def test_default_manifest_is_packaged_and_fulfils_every_semantic_constraint(
@@ -121,7 +137,7 @@ def test_default_manifest_is_packaged_and_fulfils_every_semantic_constraint(
     assert urls == list(dict.fromkeys(urls))
     assert keys == sorted(keys)
     assert not EXCLUDED_URLS.intersection(urls)
-    assert all("政治局" in entry.expected_title for entry in entries)
+    assert all(entry.expected_title.startswith("中共中央政治局召开会议") for entry in entries)
     assert all(not entry.expected_title.endswith("-新华网") for entry in entries)
     assert all(urlsplit(url).hostname in collector.allowed_domains for url in urls)
     assert all(collector.canonicalize(url) == url for url in urls)
@@ -294,8 +310,8 @@ def test_manifest_import_is_idempotent_and_upgrade_preserves_site_data(
 
     first = import_seed_manifest(service, rule_id)
     second = import_seed_manifest(service, rule_id)
-    assert (first.inserted, first.existing) == (150, 0)
-    assert (second.inserted, second.existing) == (0, 150)
+    assert (first.inserted, first.existing) == (52, 0)
+    assert (second.inserted, second.existing) == (0, 52)
 
     original_url = load_seed_manifest()[0].url
     site_url = "https://www.news.cn/site-added/c.html"
@@ -328,11 +344,11 @@ def test_manifest_import_is_idempotent_and_upgrade_preserves_site_data(
     upgraded_path = write_manifest(tmp_path / "upgraded.json", upgraded)
 
     result = import_seed_manifest(service, rule_id, upgraded_path)
-    assert (result.inserted, result.existing) == (1, 150)
+    assert (result.inserted, result.existing) == (1, 52)
 
     with database_sessions() as database:
         rows = list(database.scalars(select(SeedUrl).where(SeedUrl.rule_id == rule_id)))
-        assert len(rows) == 152
+        assert len(rows) == 54
         assert {row.url for row in rows}.issuperset({original_url, site_url})
         preserved = next(row for row in rows if row.url == original_url)
         assert preserved.expected_title == "现场人工标题"

@@ -120,7 +120,7 @@ POLITBURO_SPEC = ScenarioSpec(
     resource_name="xinhua_politburo_seed_urls.json",
     category_code="politburo_meeting",
     category_name="中央政治局会议",
-    category_description="中央政治局会议通稿（人民网存档）",
+    category_description="新华社中央政治局会议通报",
     rule_name="中央政治局会议",
     # Official headlines use several forms: "中共中央政治局召开会议…",
     # "习近平主持中共中央政治局会议…", "中央政治局召开会议…", and the 2013
@@ -140,6 +140,26 @@ POLITBURO_SPEC = ScenarioSpec(
     latest_date=date(2026, 12, 31),
     title_must_contain=("政治局",),
     allowed_domains=(*_DEFAULT_ALLOWED_DOMAINS, "cpc.people.com.cn"),
+)
+
+POLITBURO_PEOPLE_SPEC = ScenarioSpec(
+    key="politburo_people",
+    resource_name="people_politburo_seed_urls.json",
+    category_code="politburo_meeting",
+    category_name="中央政治局会议",
+    category_description="人民网中央政治局会议通稿存档（2012-11 起）",
+    rule_name="中央政治局会议（人民网存档）",
+    include_keywords=POLITBURO_SPEC.include_keywords,
+    history_years=20,
+    earliest_date=date(2008, 1, 1),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("政治局",),
+    source_code="people",
+    source_name="人民网",
+    source_organization="人民日报社",
+    source_base_url="https://www.people.com.cn/",
+    allowed_domains=("people.com.cn", "cpc.people.com.cn"),
+    discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
 )
 
 FINANCE_COUNCIL_SPEC = ScenarioSpec(
@@ -278,6 +298,7 @@ PLENUM_OFFICIAL_ARCHIVE_SPEC = ScenarioSpec(
 
 DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
     POLITBURO_SPEC,
+    POLITBURO_PEOPLE_SPEC,
     FINANCE_COUNCIL_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,

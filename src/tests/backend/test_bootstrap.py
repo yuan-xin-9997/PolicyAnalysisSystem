@@ -243,6 +243,7 @@ def test_default_startup_bootstraps_all_default_scenarios(
             "中国共产党中央委员会公报（官方档案）",
             "中国证监会党委会会议",
             "中央政治局会议",
+            "中央政治局会议（人民网存档）",
             "中央财经委员会会议",
             "国务院常务会议",
         ]
@@ -374,7 +375,7 @@ def test_default_startup_bootstraps_all_default_scenarios(
             ) == len(load_seed_manifest(spec=PLENUM_OFFICIAL_ARCHIVE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 6
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 7
 
 
 def test_csrc_manifest_contains_target_article_and_ten_year_history() -> None:
@@ -411,6 +412,7 @@ def test_bootstrap_merges_default_domains_into_existing_source(
 
     assert set(results) == {
         "politburo",
+        "politburo_people",
         "finance_council",
         "state_council_executive",
         "csrc_party_committee",
