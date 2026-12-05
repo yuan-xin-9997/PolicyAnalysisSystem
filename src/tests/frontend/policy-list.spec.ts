@@ -375,3 +375,54 @@ describe('政策列表', () => {
     await waitFor(() => expect(router.currentRoute.value.query.taskId).toBe('52'))
   })
 })
+
+describe('政策列表分页', () => {
+  it('支持页码、每页条数与跳页', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL | Request) => {
+        const url = String(input)
+        return Promise.resolve(
+          jsonResponse(url.includes('/policies/filters') ? filterOptions() : policyPage({ total: 245 })),
+        )
+      }),
+    )
+
+    const { router } = await renderList('/policies')
+    await screen.findByText('中共中央政治局召开会议')
+    expect(screen.getByRole('button', { name: '第 4 页' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '末页' })).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '第 2 页' }))
+    await waitFor(() => expect(router.currentRoute.value.query.page).toBe('2'))
+    expect(screen.getByRole('button', { name: '第 2 页' })).toHaveAttribute('aria-current', 'page')
+
+    await fireEvent.update(screen.getByLabelText('每页条数'), '50')
+    await waitFor(() => expect(router.currentRoute.value.query.page_size).toBe('50'))
+    await waitFor(() => expect(router.currentRoute.value.query.page).toBe('1'))
+
+    await fireEvent.update(screen.getByLabelText(/跳至页码/), '3')
+    await fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    await waitFor(() => expect(router.currentRoute.value.query.page).toBe('3'))
+  })
+
+  it('跳页输入越界时给出提示且不改变页码', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL | Request) => {
+        const url = String(input)
+        return Promise.resolve(
+          jsonResponse(url.includes('/policies/filters') ? filterOptions() : policyPage({ total: 45 })),
+        )
+      }),
+    )
+
+    const { router } = await renderList('/policies')
+    await screen.findByText('中共中央政治局召开会议')
+
+    await fireEvent.update(screen.getByLabelText(/跳至页码/), '99')
+    await fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('请输入 1–3')
+    expect(router.currentRoute.value.query.page ?? '1').toBe('1')
+  })
+})

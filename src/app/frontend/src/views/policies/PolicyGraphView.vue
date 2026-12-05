@@ -714,42 +714,54 @@ async function refreshTimeline(): Promise<void> {
 
 <template>
   <section class="page-panel policy-graph" aria-labelledby="policy-graph-title">
-    <header class="page-heading">
-      <div>
+    <header class="page-heading policy-heading">
+      <div class="policy-heading-copy">
         <span class="eyebrow">POLICY TIMELINE</span>
         <h1 id="policy-graph-title">政策图谱</h1>
-        <p>按时间浏览政策；「政策图谱」按类别分轨展示并支持区间筛选，「政策时间轴」把政策节点叠加到同一坐标轴上。</p>
+        <p class="policy-heading-lede">
+          按发布时间浏览已入库政策。两种视图共用同一批数据：图谱按类别分轨，便于横向比较；时间轴把各类节点叠加到同一坐标，便于观察长期节奏。
+        </p>
       </div>
-      <span v-if="!loading && activeTab === 'graph'" class="count-chip">
-        {{ visibleCount }} / {{ total }} 篇
-      </span>
+      <div v-if="!loading && activeTab === 'graph'" class="policy-heading-meta">
+        <span class="count-chip" :title="`当前视图 ${visibleCount} 篇，政策库共 ${total} 篇`">
+          {{ visibleCount }} / {{ total }} 篇
+        </span>
+        <span class="policy-heading-meta-caption">当前视图 / 库内总量</span>
+      </div>
     </header>
 
-    <div class="view-tabs" role="tablist" aria-label="政策时间视图">
-      <button
-        id="graph-tab"
-        type="button"
-        role="tab"
-        aria-controls="graph-panel"
-        :aria-selected="activeTab === 'graph'"
-        :tabindex="activeTab === 'graph' ? 0 : -1"
-        @click="switchTab('graph')"
-        @keydown="onTabKeydown($event, 'graph')"
-      >
-        政策图谱
-      </button>
-      <button
-        id="nodes-tab"
-        type="button"
-        role="tab"
-        aria-controls="nodes-panel"
-        :aria-selected="activeTab === 'nodes'"
-        :tabindex="activeTab === 'nodes' ? 0 : -1"
-        @click="switchTab('nodes')"
-        @keydown="onTabKeydown($event, 'nodes')"
-      >
-        政策时间轴
-      </button>
+    <div class="view-switch">
+      <div class="view-tabs" role="tablist" aria-label="政策时间视图">
+        <button
+          id="graph-tab"
+          type="button"
+          role="tab"
+          aria-controls="graph-panel"
+          :aria-selected="activeTab === 'graph'"
+          :tabindex="activeTab === 'graph' ? 0 : -1"
+          @click="switchTab('graph')"
+          @keydown="onTabKeydown($event, 'graph')"
+        >
+          <span class="view-tab-label">政策图谱</span>
+          <span class="view-tab-description" aria-hidden="true">类别分轨</span>
+        </button>
+        <button
+          id="nodes-tab"
+          type="button"
+          role="tab"
+          aria-controls="nodes-panel"
+          :aria-selected="activeTab === 'nodes'"
+          :tabindex="activeTab === 'nodes' ? 0 : -1"
+          @click="switchTab('nodes')"
+          @keydown="onTabKeydown($event, 'nodes')"
+        >
+          <span class="view-tab-label">政策时间轴</span>
+          <span class="view-tab-description" aria-hidden="true">节点叠加</span>
+        </button>
+      </div>
+      <p class="view-switch-hint" aria-hidden="true">
+        {{ activeTab === 'graph' ? '当前：按类别分轨对照' : '当前：全部类别叠加在一条时间轴上' }}
+      </p>
     </div>
 
     <div

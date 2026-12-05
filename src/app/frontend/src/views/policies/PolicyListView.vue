@@ -27,7 +27,57 @@ const total = ref(0)
 const selectedIds = ref<number[]>([])
 const submitting = ref(false)
 const submitError = ref('')
+const jumpPage = ref('')
+const jumpError = ref('')
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
 let policyRequestId = 0
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / form.pageSize)))
+const pageRangeStart = computed(() =>
+  total.value === 0 ? 0 : (form.page - 1) * form.pageSize + 1,
+)
+const pageRangeEnd = computed(() => Math.min(total.value, form.page * form.pageSize))
+const hasPreviousPage = computed(() => form.page > 1)
+const hasNextPage = computed(() => form.page < totalPages.value)
+
+interface PageToken {
+  key: string
+  page: number | null
+}
+
+const pageTokens = computed<PageToken[]>(() => {
+  const pageCount = totalPages.value
+  if (pageCount <= 7) {
+    return Array.from({ length: pageCount }, (_, index) => ({
+      key: `page-${index + 1}`,
+      page: index + 1,
+    }))
+  }
+  const candidates = new Set<number>([1, pageCount, form.page - 1, form.page, form.page + 1])
+  if (form.page <= 3) {
+    candidates.add(2)
+    candidates.add(3)
+    candidates.add(4)
+  }
+  if (form.page >= pageCount - 2) {
+    candidates.add(pageCount - 1)
+    candidates.add(pageCount - 2)
+    candidates.add(pageCount - 3)
+  }
+  const pages = [...candidates]
+    .filter((page) => page >= 1 && page <= pageCount)
+    .sort((left, right) => left - right)
+  const tokens: PageToken[] = []
+  let previous = 0
+  for (const page of pages) {
+    if (page - previous > 1) {
+      tokens.push({ key: `gap-${previous}-${page}`, page: null })
+    }
+    tokens.push({ key: `page-${page}`, page })
+    previous = page
+  }
+  return tokens
+})
 
 const allSelected = computed(
   () =>
@@ -168,8 +218,41 @@ async function filterByCategory(categoryId: number): Promise<void> {
 }
 
 async function changePage(nextPage: number): Promise<void> {
-  form.page = nextPage
+  const target = Math.min(Math.max(nextPage, 1), totalPages.value)
+  if (target === form.page) return
+  jumpError.value = ''
+  jumpPage.value = ''
+  form.page = target
   await syncRoute()
+}
+
+async function changePageSize(size: number): Promise<void> {
+  if (size === form.pageSize) return
+  form.pageSize = size
+  form.page = 1
+  jumpError.value = ''
+  jumpPage.value = ''
+  await syncRoute()
+}
+
+function onPageSizeChange(event: Event): void {
+  const value = Number.parseInt((event.target as HTMLSelectElement).value, 10)
+  if (Number.isFinite(value) && value > 0) void changePageSize(value)
+}
+
+function submitJump(): void {
+  const parsed = Number.parseInt(jumpPage.value.trim(), 10)
+  if (!Number.isFinite(parsed)) {
+    jumpError.value = '请输入页码'
+    return
+  }
+  if (parsed < 1 || parsed > totalPages.value) {
+    jumpError.value = `请输入 1–${totalPages.value}`
+    return
+  }
+  jumpError.value = ''
+  jumpPage.value = ''
+  void changePage(parsed)
 }
 
 async function changeSort(sortBy: PolicyQueryForm['sortBy']): Promise<void> {
@@ -382,12 +465,90 @@ function sortButtonLabel(label: string, sortBy: PolicyQueryForm['sortBy']): stri
       </table>
     </div>
 
-    <nav v-if="total > form.pageSize" class="pagination" aria-label="政策分页">
-      <button type="button" :disabled="form.page <= 1" @click="changePage(form.page - 1)">上一页</button>
-      <span>第 {{ form.page }} 页 / 共 {{ total }} 条</span>
-      <button type="button" :disabled="form.page * form.pageSize >= total" @click="changePage(form.page + 1)">
-        下一页
-      </button>
+    <nav v-if="total > 0" class="pagination policy-pagination" aria-label="政策分页">
+      <p class="pagination-summary">
+        第 <strong>{{ pageRangeStart }}–{{ pageRangeEnd }}</strong> 条，共 {{ total }} 条
+      </p>
+      <div class="pagination-pages" role="group" aria-label="页码跳转">
+        <button
+          type="button"
+          class="pagination-edge"
+          :disabled="!hasPreviousPage"
+          aria-label="首页"
+          title="首页"
+          @click="changePage(1)"
+        >
+          «
+        </button>
+        <button
+          type="button"
+          class="pagination-prev"
+          :disabled="!hasPreviousPage"
+          @click="changePage(form.page - 1)"
+        >
+          上一页
+        </button>
+        <template v-for="token in pageTokens" :key="token.key">
+          <button
+            v-if="token.page !== null"
+            type="button"
+            class="pagination-page"
+            :class="{ active: token.page === form.page }"
+            :aria-label="`第 ${token.page} 页`"
+            :aria-current="token.page === form.page ? 'page' : undefined"
+            @click="changePage(token.page)"
+          >
+            {{ token.page }}
+          </button>
+          <span v-else class="pagination-ellipsis" aria-hidden="true">…</span>
+        </template>
+        <button
+          type="button"
+          class="pagination-next"
+          :disabled="!hasNextPage"
+          @click="changePage(form.page + 1)"
+        >
+          下一页
+        </button>
+        <button
+          type="button"
+          class="pagination-edge"
+          :disabled="!hasNextPage"
+          aria-label="末页"
+          title="末页"
+          @click="changePage(totalPages)"
+        >
+          »
+        </button>
+      </div>
+      <div class="pagination-tools">
+        <label class="pagination-size">
+          <span>每页</span>
+          <select :value="String(form.pageSize)" aria-label="每页条数" @change="onPageSizeChange">
+            <option v-for="size in PAGE_SIZE_OPTIONS" :key="size" :value="String(size)">
+              {{ size }}
+            </option>
+          </select>
+          <span>条</span>
+        </label>
+        <form class="pagination-jump" @submit.prevent="submitJump">
+          <label>
+            <span>跳至</span>
+            <input
+              v-model="jumpPage"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              :aria-label="`跳至页码，共 ${totalPages} 页`"
+              :aria-invalid="jumpError ? 'true' : undefined"
+              :placeholder="String(totalPages)"
+              @input="jumpError = ''"
+            />
+            <span>页</span>
+          </label>
+          <button type="submit">跳转</button>
+          <span v-if="jumpError" role="alert" class="pagination-jump-error">{{ jumpError }}</span>
+        </form>
+      </div>
     </nav>
   </section>
 </template>
