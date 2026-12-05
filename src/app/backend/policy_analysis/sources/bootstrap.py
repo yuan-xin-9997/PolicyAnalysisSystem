@@ -59,7 +59,9 @@ def _host_allowed(host: str) -> bool:
 
 _OLD_URL_DATE = re.compile(r"/(20\d{2})-(\d{2})/(\d{2})(?:/|$)")
 _CURRENT_URL_DATE = re.compile(r"/(20\d{2})(\d{2})(\d{2})(?:/|$)")
-_PEOPLE_CN_URL_DATE = re.compile(r"/n1/(20\d{2})/(\d{2})(\d{2})(?:/|$)")
+# People.com.cn migrated article paths: /n/2012/1117/… and /n1/2017/1027/…
+# (a few special-topic pages nest the same date below a channel prefix).
+_PEOPLE_CN_URL_DATE = re.compile(r"/n1?/(20\d{2})/(\d{2})(\d{2})(?:/|$)")
 _CCTV_URL_DATE = re.compile(r"/(20\d{2})/(\d{2})/(\d{2})/(?:ART|VIDE)")
 
 _MANIFEST_ADAPTER = TypeAdapter(list[SeedUrlImport])
@@ -118,13 +120,26 @@ POLITBURO_SPEC = ScenarioSpec(
     resource_name="xinhua_politburo_seed_urls.json",
     category_code="politburo_meeting",
     category_name="中央政治局会议",
-    category_description="新华社中央政治局会议通报",
+    category_description="中央政治局会议通稿（人民网存档）",
     rule_name="中央政治局会议",
-    include_keywords=("中共中央政治局召开会议",),
-    history_years=5,
-    earliest_date=date(2021, 8, 1),
-    latest_date=date(2026, 8, 31),
-    title_must_contain=("中共中央政治局召开会议",),
+    # Official headlines use several forms: "中共中央政治局召开会议…",
+    # "习近平主持中共中央政治局会议…", "中央政治局召开会议…", and the 2013
+    # special criticism meeting ("中共中央政治局召开专门会议…").
+    include_keywords=(
+        "中央政治局召开会议",
+        "中央政治局会议",
+        "中央政治局召开专门会议",
+        "主持政治局会议",
+    ),
+    # The packaged archive covers every meeting from the 十八届 Politburo
+    # (2012-11-16) onward. 2008–2012 pages were removed from the official
+    # archives, so the window is widened to 2008 without pretending those
+    # entries exist; new verified seeds are accepted as they are found.
+    history_years=20,
+    earliest_date=date(2008, 1, 1),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("政治局",),
+    allowed_domains=(*_DEFAULT_ALLOWED_DOMAINS, "cpc.people.com.cn"),
 )
 
 FINANCE_COUNCIL_SPEC = ScenarioSpec(

@@ -142,15 +142,24 @@ def derive_occurred_on(
     is_meeting = any(marker in cleaned_title for marker in _MEETING_MARKERS)
 
     if is_meeting:
-        match = _MEETING_DATE_RANGE.search(lead)
-        if match is not None:
-            year, month, _start_day, end_month, end_day = match.groups()
-            resolved = _resolve_date((year, end_month or month, end_day), published_date)
-            if resolved is not None:
-                return resolved
-        match = _MEETING_DATE.search(lead)
-        if match is not None:
-            resolved = _resolve_date(match.groups(), published_date)
+        # A readout often mentions a later plenum ("会议决定，三中全会于
+        # 11月9日至12日在北京召开") before the meeting date itself only appears
+        # in the first sentence. Choose whichever meeting phrase starts first,
+        # so the report is dated to the Politburo meeting and not to the plenum
+        # it announces.
+        single = _MEETING_DATE.search(lead)
+        ranged = _MEETING_DATE_RANGE.search(lead)
+        earliest = min(
+            (match for match in (single, ranged) if match is not None),
+            key=lambda match: match.start(),
+            default=None,
+        )
+        if earliest is not None:
+            if earliest.re is _MEETING_DATE_RANGE:
+                year, month, _start_day, end_month, end_day = earliest.groups()
+                resolved = _resolve_date((year, end_month or month, end_day), published_date)
+            else:
+                resolved = _resolve_date(earliest.groups(), published_date)
             if resolved is not None:
                 return resolved
 

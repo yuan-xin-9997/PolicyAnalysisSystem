@@ -134,3 +134,17 @@ def test_full_width_meeting_date_beats_archive_republication_date() -> None:
     )
 
     assert occurred == date(2002, 11, 15)
+
+
+def test_politburo_meeting_date_beats_announced_plenum_range() -> None:
+    occurred = derive_occurred_on(
+        "中共中央政治局召开会议 讨论拟提请十八届三中全会审议的文件",
+        (
+            "中共中央政治局10月29日召开会议，讨论十八届二中全会以来中央政治局工作，"
+            "研究全面深化改革重大问题。会议决定，中国共产党第十八届中央委员会第三次"
+            "全体会议于11月9日至12日在北京召开。"
+        ),
+        datetime(2013, 10, 30, 8, tzinfo=SHANGHAI),
+    )
+
+    assert occurred == date(2013, 10, 29)

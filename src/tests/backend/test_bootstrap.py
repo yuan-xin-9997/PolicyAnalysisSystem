@@ -213,7 +213,7 @@ def test_default_first_startup_migrates_to_head_and_supports_long_chinese_search
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0011"
+            assert database.execute(select_version()).scalar_one() == "0012"
 
     assert database_path.is_file()
     assert not unrelated_database.exists()
@@ -300,8 +300,13 @@ def test_default_startup_bootstraps_all_default_scenarios(
                 "www.csrc.gov.cn",
             }
             assert politburo_rule is not None
-            assert politburo_rule.history_years == 5
-            assert json.loads(politburo_rule.include_keywords_json) == ["中共中央政治局召开会议"]
+            assert politburo_rule.history_years == 20
+            assert json.loads(politburo_rule.include_keywords_json) == [
+                "中央政治局召开会议",
+                "中央政治局会议",
+                "中央政治局召开专门会议",
+                "主持政治局会议",
+            ]
             assert finance_rule is not None
             assert finance_rule.history_years == 9
             assert json.loads(finance_rule.include_keywords_json) == ["中央财经委员会"]
@@ -492,7 +497,7 @@ def test_runtime_migration_serializes_concurrent_upgrades_of_same_database(tmp_p
     engine = build_engine(database_path)
     try:
         with engine.connect() as connection:
-            assert connection.execute(select_version()).scalar_one() == "0011"
+            assert connection.execute(select_version()).scalar_one() == "0012"
     finally:
         engine.dispose()
 
@@ -549,7 +554,7 @@ def test_default_startup_upgrades_existing_0002_and_rebuilds_policy_fts(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0011"
+            assert database.execute(select_version()).scalar_one() == "0012"
 
 
 def test_default_startup_stops_on_sanitized_migration_failure(

@@ -53,20 +53,29 @@ def write_manifest(path: Path, value: object) -> Path:
     return path
 
 
-def test_default_seed_manifest_has_verified_five_year_inventory() -> None:
+def test_default_seed_manifest_has_verified_multi_year_inventory() -> None:
     entries = load_seed_manifest()
 
     assert isinstance(entries, tuple)
-    assert len(entries) == 52
+    assert len(entries) == 150
     assert Counter(entry.expected_published_date.year for entry in entries) == {
-        2021: 4,
+        2012: 1,
+        2013: 10,
+        2014: 10,
+        2015: 13,
+        2016: 12,
+        2017: 13,
+        2018: 13,
+        2019: 11,
+        2020: 11,
+        2021: 8,
         2022: 9,
         2023: 10,
         2024: 11,
         2025: 11,
         2026: 7,
     }
-    assert entries[0].expected_published_date.isoformat() == "2021-08-31"
+    assert entries[0].expected_published_date.isoformat() == "2012-11-17"
     assert entries[-1].expected_published_date.isoformat() == "2026-08-28"
     assert (
         sum(
@@ -92,8 +101,19 @@ def test_default_manifest_is_packaged_and_fulfils_every_semantic_constraint(
     urls = [entry.url for entry in entries]
     keys = [(entry.expected_published_date, entry.url) for entry in entries]
     collector = XinhuaCollector(
-        allowed_domains={"news.cn", "www.news.cn", "xinhuanet.com", "www.xinhuanet.com"},
-        include_keywords=("中共中央政治局召开会议",),
+        allowed_domains={
+            "news.cn",
+            "www.news.cn",
+            "xinhuanet.com",
+            "www.xinhuanet.com",
+            "people.com.cn",
+            "cpc.people.com.cn",
+        },
+        include_keywords=(
+            "中央政治局召开会议",
+            "中央政治局会议",
+            "中央政治局召开专门会议",
+        ),
         exclude_keywords=(),
         minimum_content_chars=1,
     )
@@ -101,7 +121,7 @@ def test_default_manifest_is_packaged_and_fulfils_every_semantic_constraint(
     assert urls == list(dict.fromkeys(urls))
     assert keys == sorted(keys)
     assert not EXCLUDED_URLS.intersection(urls)
-    assert all(entry.expected_title.startswith("中共中央政治局召开会议") for entry in entries)
+    assert all("政治局" in entry.expected_title for entry in entries)
     assert all(not entry.expected_title.endswith("-新华网") for entry in entries)
     assert all(urlsplit(url).hostname in collector.allowed_domains for url in urls)
     assert all(collector.canonicalize(url) == url for url in urls)
@@ -141,7 +161,7 @@ def test_default_manifest_is_packaged_and_fulfils_every_semantic_constraint(
             [manifest_entry(url=" https://www.news.cn/20240131/item/c.html")],
             id="url-leading-whitespace",
         ),
-        pytest.param([manifest_entry(expected_title="中共中央政治局会议建议召开全会")], id="title"),
+        pytest.param([manifest_entry(expected_title="关于召开某专题会议的通知")], id="title"),
         pytest.param([manifest_entry(expected_title=f"{TITLE} ")], id="title-trailing-whitespace"),
         pytest.param([manifest_entry(expected_published_date="2021-07-31")], id="date-range"),
         pytest.param([manifest_entry(expected_published_date="2024-02-01")], id="date-mismatch"),
@@ -239,7 +259,7 @@ def manifest_rule(
                     organization="新华社",
                     base_url="https://www.news.cn/",
                     adapter_type="xinhua",
-                    allowed_domains_json='["news.cn", "xinhuanet.com"]',
+                    allowed_domains_json='["news.cn", "xinhuanet.com", "people.com.cn", "cpc.people.com.cn"]',
                     is_active=True,
                 ),
             ]
@@ -274,8 +294,8 @@ def test_manifest_import_is_idempotent_and_upgrade_preserves_site_data(
 
     first = import_seed_manifest(service, rule_id)
     second = import_seed_manifest(service, rule_id)
-    assert (first.inserted, first.existing) == (52, 0)
-    assert (second.inserted, second.existing) == (0, 52)
+    assert (first.inserted, first.existing) == (150, 0)
+    assert (second.inserted, second.existing) == (0, 150)
 
     original_url = load_seed_manifest()[0].url
     site_url = "https://www.news.cn/site-added/c.html"
@@ -308,11 +328,11 @@ def test_manifest_import_is_idempotent_and_upgrade_preserves_site_data(
     upgraded_path = write_manifest(tmp_path / "upgraded.json", upgraded)
 
     result = import_seed_manifest(service, rule_id, upgraded_path)
-    assert (result.inserted, result.existing) == (1, 52)
+    assert (result.inserted, result.existing) == (1, 150)
 
     with database_sessions() as database:
         rows = list(database.scalars(select(SeedUrl).where(SeedUrl.rule_id == rule_id)))
-        assert len(rows) == 54
+        assert len(rows) == 152
         assert {row.url for row in rows}.issuperset({original_url, site_url})
         preserved = next(row for row in rows if row.url == original_url)
         assert preserved.expected_title == "现场人工标题"

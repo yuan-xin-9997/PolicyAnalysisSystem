@@ -271,10 +271,12 @@ python scripts/reclean_policy_content.py --refetch               # 重抓 HTML �
 
 | 场景 | 政策类别 | 采集规则名 | 回填窗口 | 种子清单 |
 | --- | --- | --- | --- | --- |
-| `politburo` | 中央政治局会议 | 中央政治局会议 | 5 年 | `collectors/resources/xinhua_politburo_seed_urls.json` |
+| `politburo` | 中央政治局会议 | 中央政治局会议 | 20 年 | `collectors/resources/xinhua_politburo_seed_urls.json` |
 | `finance_council` | 中央财经委员会会议 | 中央财经委员会会议 | 9 年 | `collectors/resources/xinhua_finance_council_seed_urls.json` |
 | `state_council_executive` | 国务院常务会议 | 国务院常务会议 | 5 年 | `collectors/resources/xinhua_state_council_executive_seed_urls.json` |
 | `csrc_party_committee` | 中国证监会党委会会议 | 中国证监会党委会会议 | 10 年 | `collectors/resources/csrc_party_committee_seed_urls.json` |
+
+中央政治局会议种子清单现收录 150 条已核验通稿 URL（2012-11-17 至 2026-08-28）。十八届（2012-11）以来的条目取自中国共产党新闻网「中央政治局会议」资料页，完整覆盖每届任期内全部会议；2021-08 之后继续保留原新华网 `news.cn` 种子。由于人民网页面 `<h1>` 常省略会议主题，采集器对经核验的人民网种子改用页面 `<title>` 还原完整标题（剥离「--新闻报道-人民网」等后缀），正文仍按 `<p>` 段落还原。2008-2011 年的官方页面已从新华网旧域名、中国政府网和人民网旧 `/GB/` 路径下线（分别返回 404/403），本清单暂无法补齐；采集窗口已放宽到 20 年，后续取得可核验 URL 时可直接追加，无需再改规则。
 
 中央财经委员会种子清单现收录 15 条已核验通稿 URL（2018-04-02 第一次至 2025-07-01 二十届第六次，覆盖新华网 `xinhuanet.com`、`news.cn` 与人民网 `people.com.cn` 域名形态）。其中十九届第七次会议补充收录人民网发布的《习近平：国家中长期经济社会发展战略若干重大问题》，该文末尾标明为 2020-04-10 在中央财经委员会第七次会议上的讲话。未收录的 2 次会议（二十届第三/五次）经多渠道核实暂未发现公开发布通稿，按"无法核实的不入清单"原则跳过，后续如公开发布可由 RSS 发现机制自动补采。
 
@@ -298,6 +300,7 @@ python scripts/validate_seed_manifest.py
 | 域名 | 用途 |
 | --- | --- |
 | `news.cn`、`xinhuanet.com` | 新华网及子域（中央政治局会议、中央财经委员会会议与国务院常务会议的主源） |
+| `cpc.people.com.cn` | 中国共产党新闻网（中央政治局会议 2012-11 以来的存档主源） |
 | `people.com.cn` | 人民日报（politics.people.com.cn / finance.people.com.cn 等子域） |
 | `cctv.com` | 央视新闻（news.cctv.com / jingji.cctv.com / tv.cctv.com 等子域） |
 | `csrc.gov.cn` | 中国证监会官网（`www.csrc.gov.cn` 及其子域） |

@@ -29,9 +29,15 @@ NOW = datetime(2026, 8, 1, 20, 30, tzinfo=SHANGHAI)
 
 
 class FakeWebFetch:
-    def __init__(self, sessions: sessionmaker[Session], articles: dict[str, ExtractedArticle | Exception]):
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        articles: dict[str, ExtractedArticle | Exception],
+        texts: dict[str, str] | None = None,
+    ):
         self.sessions = sessions
         self.articles = articles
+        self.texts = texts or {}
         self.calls: list[str] = []
         self.fetch_modes: list[str] = []
         self.active_transactions: list[bool] = []
@@ -40,7 +46,7 @@ class FakeWebFetch:
     def fetch_text(self, url: str, *, mode: str = "auto", http_fallback: bool = False) -> str:
         self._record(url)
         self.fetch_modes.append(mode)
-        return "<rss><channel></channel></rss>"
+        return self.texts.get(url, "<rss><channel></channel></rss>")
 
     def extract_article(self, url: str) -> ExtractedArticle:
         self._record(url)
@@ -92,7 +98,7 @@ def catalog(
             organization="新华社",
             base_url="https://www.news.cn/",
             adapter_type="xinhua",
-            allowed_domains_json='["news.cn","www.news.cn"]',
+            allowed_domains_json='["news.cn","www.news.cn","people.com.cn","cpc.people.com.cn"]',
             is_active=True,
         )
         category = PolicyCategory(code="politburo", name="政治局会议", is_active=True)
@@ -1126,3 +1132,46 @@ def test_runner_uses_csrc_adapter_for_party_committee_seed(task_db) -> None:
         assert policy.title == title
         assert policy.occurred_on == date(2026, 11, 27)
         assert "国务院常务会议精神" in policy.content_text
+
+
+def test_verified_people_seed_restores_full_headline_and_reuses_html(task_db) -> None:
+    url = "https://cpc.people.com.cn/n1/2024/0125/c64094-30590928.html"
+    title = "中共中央政治局召开会议 审议《中国共产党政法工作条例》 中共中央总书记习近平主持会议"
+    body = (
+        "中共中央政治局1月25日召开会议，审议《中国共产党政法工作条例》。"
+        "中共中央总书记习近平主持会议。会议指出，政法工作要坚持以人民为中心。"
+    )
+    task_id, _ = catalog(
+        task_db,
+        seed_urls=[(url, True, title, date(2024, 1, 25))],
+    )
+    with task_db.begin() as db:
+        category = db.scalar(select(PolicyCategory).where(PolicyCategory.code == "politburo"))
+        assert category is not None
+        category.code = "politburo_meeting"
+    html = (
+        "<html><head><title>"
+        + title
+        + "--时政--人民网</title></head><body><div class='show_text'><p>"
+        + body
+        + "</p></div></body></html>"
+    )
+    client = FakeWebFetch(
+        task_db,
+        {
+            url: article(
+                "2024-01-25",
+                content="中共中央政治局召开会议。" + "内容。" * 30,
+                title="中共中央政治局召开会议",
+            )
+        },
+        texts={url: html},
+    )
+
+    assert runner(task_db, client).run(task_id).status is TaskStatus.SUCCEEDED
+    assert client.calls.count(url) == 2  # extract + one raw HTML fetch reused for the body
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.title == title
+        assert "中共中央政治局1月25日召开会议" in policy.content_text

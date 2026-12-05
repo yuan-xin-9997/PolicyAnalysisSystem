@@ -3,10 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 from typing import Protocol
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -147,6 +148,25 @@ class TaskRunner:
                 )
                 try:
                     article = self._webfetch.extract_article(candidate.url)
+                    raw_html: str | None = None
+                    if (
+                        candidate.verified_seed
+                        and rule.category.code == "politburo_meeting"
+                        and _is_people_article(candidate.url)
+                    ):
+                        # People.com.cn pages expose only a generic ``h1`` to the
+                        # extract adapter; the raw ``<title>`` carries the full
+                        # official headline. Restore it for verified seeds so the
+                        # stored title still names the meeting topic, and reuse
+                        # the fetched HTML for paragraph extraction.
+                        try:
+                            raw_html = self._webfetch.fetch_text(candidate.url)
+                        except (WebFetchClientError, ValueError):
+                            raw_html = None
+                        if raw_html is not None and isinstance(collector, XinhuaCollector):
+                            html_title = collector.title_from_html(raw_html)
+                            if html_title:
+                                article = replace(article, title=html_title)
                     if candidate.packaged_plenum:
                         html = self._webfetch.fetch_text(candidate.url, mode="http")
                         classification = classify_packaged_plenum(
@@ -196,7 +216,13 @@ class TaskRunner:
                     body = (
                         classification.content
                         if candidate.packaged_plenum
-                        else self._paragraph_body(collector, candidate.url, classification.content, task_id)
+                        else self._paragraph_body(
+                            collector,
+                            candidate.url,
+                            classification.content,
+                            task_id,
+                            html=raw_html,
+                        )
                     )
                     if has_corrupted_text(body):
                         raise _ItemFailure("ARTICLE_TEXT_ENCODING_INVALID", "政策正文编码异常，无法采集。")
@@ -309,6 +335,8 @@ class TaskRunner:
         url: str,
         fallback: str,
         task_id: int,
+        *,
+        html: str | None = None,
     ) -> str:
         """Fetch raw HTML and return the cleaned, paragraph-structured body.
 
@@ -317,19 +345,24 @@ class TaskRunner:
         ``<p>`` paragraphs. Falls back to ``fallback`` (the inline-cleaned
         flattened content) when the HTML fetch fails or no paragraphs can be
         extracted, so a paragraph-fetch failure never blocks collection of an
-        otherwise-accepted article.
+        otherwise-accepted article. ``html`` lets the caller reuse an HTML
+        document fetched earlier instead of requesting the page twice.
         """
+        if html is None:
+            try:
+                html = self._webfetch.fetch_text(url)
+            except (WebFetchClientError, ValueError):
+                self._repository.add_log(
+                    task_id,
+                    "warning",
+                    "正文段落化抓取失败，回退扁平正文。",
+                    {"candidate_url": url},
+                )
+                return fallback
         try:
-            html = self._webfetch.fetch_text(url)
             body = collector.paragraph_body(html)
-        except (WebFetchClientError, ValueError):
-            self._repository.add_log(
-                task_id,
-                "warning",
-                "正文段落化抓取失败，回退扁平正文。",
-                {"candidate_url": url},
-            )
-            return fallback
+        except (ValueError, TypeError):
+            body = ""
         if not body or has_corrupted_text(body):
             self._repository.add_log(
                 task_id,
@@ -510,6 +543,14 @@ def _rolling_window(now: datetime, years: int) -> tuple[datetime, datetime]:
     except ValueError:
         lower = midnight.replace(year=midnight.year - years, day=28)
     return lower, upper
+
+
+def _is_people_article(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").casefold()
+    except ValueError:
+        return False
+    return host == "people.com.cn" or host.endswith(".people.com.cn")
 
 
 def _seed_mismatch(candidate: _Candidate, title: str, published_at: datetime | None) -> str | None:

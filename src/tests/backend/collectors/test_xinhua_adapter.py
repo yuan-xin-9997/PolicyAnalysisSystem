@@ -820,3 +820,66 @@ def test_classify_strips_official_site_suffix_from_extracted_title(raw_title: st
     )
 
     assert result.title == expected
+
+
+def test_title_from_html_restores_full_people_daily_headline() -> None:
+    collector = XinhuaCollector(
+        allowed_domains={"cpc.people.com.cn"},
+        include_keywords=("中央政治局会议",),
+        exclude_keywords=(),
+        minimum_content_chars=1,
+    )
+    html = (
+        "<html><head><title>中共中央政治局召开会议&nbsp;决定召开二十届三中全会"
+        "&nbsp;中共中央总书记习近平主持会议--时政--人民网</title></head>"
+        "<body><p>正文</p></body></html>"
+    )
+
+    assert collector.title_from_html(html) == (
+        "中共中央政治局召开会议 决定召开二十届三中全会 中共中央总书记习近平主持会议"
+    )
+
+
+def test_classification_accepts_people_daily_article_and_publisher() -> None:
+    collector = XinhuaCollector(
+        allowed_domains={"cpc.people.com.cn"},
+        include_keywords=("中央政治局召开会议", "中央政治局会议"),
+        exclude_keywords=(),
+        minimum_content_chars=80,
+    )
+    article = _article(
+        title="习近平主持中共中央政治局会议 分析研究经济形势",
+        content=(
+            "习近平主持中共中央政治局会议 分析研究经济形势\n"
+            "中共中央政治局7月30日召开会议，分析研究当前经济形势和经济工作，"
+            "并对下半年经济工作作出部署。会议还研究了其他事项。"
+            "来源：人民网－人民日报"
+        ),
+        author="2768",
+        published_hint="2013-07-30T08:00:00+08:00",
+    )
+
+    result = collector.classify(
+        "https://cpc.people.com.cn/n/2013/0730/c64094-22383865.html",
+        article,
+        datetime(2008, 1, 1, tzinfo=UTC),
+    )
+
+    assert result.accepted is True
+    assert result.publisher == "人民日报"
+    assert result.published_at is not None
+    assert result.published_at.date().isoformat() == "2013-07-30"
+
+
+def test_clean_content_drops_people_summary_bullets_before_dateline() -> None:
+    content = (
+        "■ 第一段会议要点摘要。\n"
+        "■ 第二段会议要点摘要。\n"
+        "新华社北京7月30日电 中共中央政治局7月30日召开会议。\n"
+        "会议研究了有关工作。"
+    )
+
+    assert _clean_content(content) == (
+        "新华社北京7月30日电 中共中央政治局7月30日召开会议。\n会议研究了有关工作。"
+    )
+    assert _clean_content("■ 文件条款一\n■ 文件条款二") == "■ 文件条款一\n■ 文件条款二"

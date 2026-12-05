@@ -283,6 +283,17 @@ class XinhuaCollector:
         """
         return _clean_content(extract_paragraphs(html))
 
+    def title_from_html(self, html: str) -> str:
+        """Return the page ``<title>`` stripped of site decorations.
+
+        People.com.cn article pages only expose the generic ``h1`` through the
+        WebFetch adapter, while ``<title>`` carries the complete official
+        headline (including the meeting topic). Callers use this to restore the
+        full headline for verified seeds; an empty string means the page has no
+        usable title and the extracted title should be kept.
+        """
+        return _strip_site_suffix(extract_html_title(html))
+
     @staticmethod
     def _published_at(article: ExtractedArticle, canonical_url: str) -> datetime | None:
         parsed_hint = _first_datetime(article.published_hint)
@@ -388,9 +399,15 @@ def _strip_site_suffix(title: str) -> str:
 
     网页 ``<title>`` 常带“标题-新华网”之类的站点后缀，而已核验种子
     （seed_urls.expected_title）保存的是纯标题，精确比对前必须先剥离。
-    只剥离已知官方站点名单，避免截断真实标题中的分隔符。
+    只剥离已知官方站点名单，避免截断真实标题中的分隔符。人民网页面使用
+    “标题--栏目--人民网”或“标题--新闻报道-中国共产党新闻网”形式，若末尾
+    段包含人民网系站点，则在第一个 ``--`` 处截断。
     """
-    return _SITE_TITLE_SUFFIX.sub("", title, count=1).strip()
+    text = title.strip()
+    marker = text.find("--")
+    if marker > 0 and any(site in text[marker:] for site in ("人民网", "中国共产党新闻网", "中国共产党新闻")):
+        text = text[:marker]
+    return _SITE_TITLE_SUFFIX.sub("", text, count=1).strip()
 
 
 def _clean_content(content: str) -> str:
@@ -429,6 +446,18 @@ def _clean_content(content: str) -> str:
     text = _TOOLBAR_RE.sub(" ", text)
 
     lines = text.splitlines()
+
+    # People.com.cn meeting pages begin with a "■" bullet-point summary of the
+    # readout before the full communiqué starts at the "新华社…电" dateline.
+    # Keep the authoritative full text: drop the leading summary only when a
+    # dateline follows it, so documents that legitimately open with bullets are
+    # left untouched.
+    dateline_index = next(
+        (index for index, line in enumerate(lines) if line.lstrip().startswith("新华社")),
+        None,
+    )
+    if dateline_index is not None and any(line.lstrip().startswith("■") for line in lines[:dateline_index]):
+        lines = lines[dateline_index:]
 
     # Drop leading blank lines and lines that are purely decorative or editor
     # credits. Skipping blanks first ensures a page header that follows a blank
@@ -564,6 +593,47 @@ def _is_article_container(tag: str, attrs: list[tuple[str, str | None]]) -> bool
     return bool(classes & _ARTICLE_CONTAINER_CLASSES)
 
 
+class _TitleParser(HTMLParser):
+    """Collect the text of the document ``<title>`` element."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._inside = False
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.casefold() == "title":
+            self._inside = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.casefold() == "title":
+            self._inside = False
+
+    def handle_data(self, data: str) -> None:
+        if self._inside:
+            self._parts.append(data)
+
+    def title(self) -> str:
+        return _collapsed("".join(self._parts))
+
+
+def extract_html_title(html: str) -> str:
+    """Return the raw ``<title>`` text from an HTML document, or ``""``.
+
+    The stdlib parser is lenient and raises nothing on malformed markup; a
+    missing or empty title yields an empty string so callers can fall back.
+    """
+    if not isinstance(html, str) or not html:
+        return ""
+    parser = _TitleParser()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:  # pragma: no cover - HTMLParser is lenient in practice
+        return ""
+    return parser.title()
+
+
 def extract_paragraphs(html: str) -> str:
     """Extract article body paragraphs from raw HTML as newline-joined text.
 
@@ -579,16 +649,31 @@ def extract_paragraphs(html: str) -> str:
     return "\n".join(parser.paragraphs())
 
 
+_OFFICIAL_AUTHORS = frozenset({"新华网", "新华社", "人民网", "人民日报", "人民日报社"})
+_OFFICIAL_SOURCE_MARKERS = (
+    "新华社北京",
+    "来源：新华网",
+    "来源：新华社",
+    "来源：人民网",
+    "来源：人民日报",
+    "人民网－人民日报",
+)
+
+
 def _is_official_source(author: str, content: str) -> bool:
-    return author.strip() in {"新华网", "新华社"} or any(
-        marker in content for marker in ("新华社北京", "来源：新华网", "来源：新华社")
+    return author.strip() in _OFFICIAL_AUTHORS or any(
+        marker in content for marker in _OFFICIAL_SOURCE_MARKERS
     )
 
 
 def _publisher(author: str, content: str) -> str:
     normalized_author = author.strip()
-    if normalized_author in {"新华网", "新华社"}:
+    if normalized_author in _OFFICIAL_AUTHORS:
         return normalized_author
+    if "来源：人民日报" in content or "人民网－人民日报" in content:
+        return "人民日报"
+    if "来源：人民网" in content:
+        return "人民网"
     if "来源：新华社" in content or "新华社北京" in content:
         return "新华社"
     if "来源：新华网" in content:
