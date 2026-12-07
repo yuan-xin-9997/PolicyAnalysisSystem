@@ -514,6 +514,24 @@ def test_author_and_source_marker_set_publisher_but_incidental_tail_lead_does_no
     assert incidental_tail.reason_code == "LEAD_NOT_MATCHED"
 
 
+def test_archive_page_without_author_falls_back_to_domain_publisher() -> None:
+    collector = _collector()
+    body = "中共中央政治局召开会议。" + ("会议内容。" * 30)
+    cases = (
+        ("https://www.xinhuanet.com/politics/leaders/2018-04/02/c_1.htm", "新华社"),
+        ("https://www.news.cn/politics/leaders/2019-04/22/c_2.htm", "新华社"),
+        ("https://cpc.people.com.cn/n1/2020/1031/c64094-1.html", "人民网"),
+    )
+
+    for url, expected in cases:
+        result = collector.classify(
+            url,
+            _article(author="", content=body),
+            datetime(2020, 1, 1, tzinfo=UTC),
+        )
+        assert result.publisher == expected, url
+
+
 def test_long_text_mentioning_video_is_not_treated_as_video_only() -> None:
     article = _article(
         content="新华社北京电 中共中央政治局召开会议。会议播放了视频材料。" + ("会议内容。" * 30)

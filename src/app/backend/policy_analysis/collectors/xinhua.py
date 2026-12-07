@@ -237,7 +237,7 @@ class XinhuaCollector:
         normalized_title = title
         normalized_content = _collapsed(article.content)
         lead = normalized_content[:_LEAD_LIMIT]
-        publisher = _publisher(article.author, normalized_content)
+        publisher = _publisher(article.author, normalized_content, host)
 
         if host not in self.allowed_domains:
             reason = "DOMAIN_NOT_ALLOWED"
@@ -679,7 +679,7 @@ def _is_official_source(author: str, content: str) -> bool:
     )
 
 
-def _publisher(author: str, content: str) -> str:
+def _publisher(author: str, content: str, host: str | None = None) -> str:
     normalized_author = author.strip()
     if normalized_author in _OFFICIAL_AUTHORS:
         return normalized_author
@@ -691,6 +691,22 @@ def _publisher(author: str, content: str) -> str:
         return "新华社"
     if "来源：新华网" in content:
         return "新华网"
+    return _site_publisher(host or "")
+
+
+def _site_publisher(host: str) -> str:
+    """Fallback publisher for official pages that carry no author or source line.
+
+    Archive pages often drop the "来源：" toolbar; PolicyWrite still requires a
+    non-empty publisher, so derive it from the operator of the domain.
+    """
+
+    if host == "people.com.cn" or host.endswith(".people.com.cn"):
+        return "人民网"
+    if host in {"news.cn", "xinhuanet.com"} or host.endswith((".news.cn", ".xinhuanet.com")):
+        return "新华社"
+    if host == "cctv.com" or host.endswith(".cctv.com"):
+        return "央视网"
     return ""
 
 

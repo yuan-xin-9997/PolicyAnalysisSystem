@@ -461,6 +461,30 @@ def test_runner_accepts_verified_seed_outside_discovery_keywords(task_db) -> Non
         assert policy.title == title
 
 
+def test_runner_verified_seed_without_source_marker_uses_domain_publisher(task_db) -> None:
+    """Archive pages without author/source lines still get a usable publisher."""
+
+    seed = "https://cpc.people.com.cn/n1/2026/0731/c64094-1.html"
+    title = "习近平：国家中长期经济社会发展战略若干重大问题"
+    task_id, _ = catalog(task_db, seed_urls=[(seed, True, title, date(2026, 7, 31))])
+    speech = ExtractedArticle(
+        "req",
+        "artifact",
+        title,
+        "讲话全文。" * 40,
+        "103472",
+        "2026-07-31T09:00:00+08:00",
+    )
+
+    result = runner(task_db, FakeWebFetch(task_db, {seed: speech})).run(task_id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.publisher == "人民网"
+
+
 def test_runner_accepts_verified_seed_whose_expected_title_carries_site_suffix(task_db) -> None:
     """Legacy seeds stored with ``-新华网`` must match the stripped live title."""
 
