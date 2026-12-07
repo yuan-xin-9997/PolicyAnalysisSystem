@@ -129,11 +129,19 @@ class PolicyService:
         # revisions even when the body gets shorter (corrections, redactions).
         policy = repository.get_by_source_url(record.source_id, canonical_url)
         if policy is not None:
-            policy = self._canonical_policy(session, policy)
+            canonical = self._canonical_policy(session, policy)
+            if canonical.id != policy.id:
+                # The URL still belongs to a duplicate that an archive backfill
+                # merged into another policy. Re-crawling that duplicate must
+                # not move the canonical row onto the merged row's URL: the
+                # (source_id, canonical_url) unique constraint would reject it
+                # forever. Treat the re-crawl as what it is — a duplicate.
+                self._touch_duplicate(session, canonical, record, occurred_on)
+                return PolicyUpsertResult(policy_id=canonical.id, outcome="duplicate")
             return self._update_policy(
                 session,
                 repository,
-                policy,
+                canonical,
                 record,
                 task_item_id,
                 occurred_on,

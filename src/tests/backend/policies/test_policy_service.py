@@ -461,6 +461,88 @@ def test_changed_url_content_preserves_revision_before_updating_all_current_fiel
         assert policy.last_crawled_at == changed.crawled_at.astimezone(UTC)
 
 
+def test_recrawled_url_of_merged_duplicate_stays_a_duplicate(
+    migrated_database: tuple[Engine, sessionmaker[Session], Path],
+) -> None:
+    """Re-crawling a merged duplicate must not rewrite the canonical URL.
+
+    An archive backfill marks duplicate rows through ``merged_into_policy_id``
+    but keeps their own URLs. Applying such a URL to the canonical row violates
+    ``uq_policies_source_canonical_url`` and used to surface as
+    ``POLICY_WRITE_CONFLICT`` on every later crawl.
+    """
+
+    _engine, sessions, _database_path = migrated_database
+    xinhua_id = _add_source(
+        sessions,
+        "xinhua",
+        "新华网",
+        "新华社",
+        "https://www.news.cn/",
+        ["news.cn"],
+    )
+    meeting_id, add_item = _build_meeting_catalog(sessions, xinhua_id)
+
+    canonical_record = article_record(
+        xinhua_id,
+        meeting_id,
+        title="中央财经委员会第十次会议",
+        canonical_url="https://www.xinhuanet.com/politics/20210817/c_5.htm",
+        content_text="新华社会议通稿全文。" * 20,
+    )
+    service = PolicyService(sessions)
+    stored = service.upsert(
+        canonical_record,
+        task_item_id=add_item(str(canonical_record.canonical_url), "https://www.news.cn/"),
+    )
+
+    merged_url = "https://www.news.cn/politics/20210817/c_6.html"
+    with sessions.begin() as database:
+        merged = Policy(
+            source_id=xinhua_id,
+            category_id=meeting_id,
+            title=canonical_record.title,
+            canonical_url=merged_url,
+            publisher=canonical_record.publisher,
+            occurred_on=date(2021, 8, 17),
+            published_at=canonical_record.published_at.astimezone(UTC),
+            content_text="会议短讯。",
+            content_hash=hashlib.sha256("会议短讯。".encode()).hexdigest(),
+            webfetch_artifact_id="artifact-merged",
+            first_crawled_at=canonical_record.crawled_at.astimezone(UTC),
+            last_crawled_at=canonical_record.crawled_at.astimezone(UTC),
+            merged_into_policy_id=stored.policy_id,
+        )
+        database.add(merged)
+        database.flush()
+        merged_id = merged.id
+
+    recrawled = article_record(
+        xinhua_id,
+        meeting_id,
+        title=canonical_record.title,
+        canonical_url=merged_url,
+        content_text="会议短讯（更新）。",
+        crawled_at=canonical_record.crawled_at + timedelta(days=1),
+    )
+
+    result = service.upsert(
+        recrawled,
+        task_item_id=add_item(merged_url, "https://www.xinhuanet.com/"),
+    )
+
+    assert result.outcome == "duplicate"
+    assert result.policy_id == stored.policy_id
+    with sessions() as database:
+        canonical = database.get(Policy, stored.policy_id)
+        assert canonical is not None
+        assert str(canonical.canonical_url) == str(canonical_record.canonical_url)
+        assert canonical.content_text == canonical_record.content_text
+        assert canonical.last_crawled_at == recrawled.crawled_at.astimezone(UTC)
+        assert database.get(Policy, merged_id) is not None
+        assert database.scalar(select(func.count(PolicyRevision.id))) == 0
+
+
 @pytest.mark.parametrize("missing_reference", ["source", "category"])
 def test_missing_catalog_reference_rolls_back_with_safe_domain_error(
     policy_catalog: tuple[sessionmaker[Session], int, int, int, tuple[int, ...]],
