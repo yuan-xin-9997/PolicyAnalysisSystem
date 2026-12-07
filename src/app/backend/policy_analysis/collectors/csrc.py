@@ -13,7 +13,7 @@ from policy_analysis.collectors.xinhua import (
     _as_beijing,
     _clean_content,
     _collapsed,
-    _strip_site_suffix,
+    strip_site_suffix,
 )
 from policy_analysis.sources.url_validation import normalized_http_hostname
 
@@ -53,7 +53,7 @@ class CsrcCollector(XinhuaCollector):
         host = normalized_http_hostname(canonical)
         title, published_at = _title_and_date(article.content)
         if not title:
-            title = _collapsed(_strip_site_suffix(article.title))
+            title = _collapsed(strip_site_suffix(article.title))
         content = _clean_csrc_content(article.content)
         lead = content[:_LEAD_LIMIT]
         cutoff_at = _as_beijing(cutoff)

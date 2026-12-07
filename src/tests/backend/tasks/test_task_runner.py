@@ -439,15 +439,58 @@ def test_runner_verified_seed_failure_overrides_partial_success_and_preserves_se
         assert task.error_summary == "已核验历史种子验收失败。"
 
 
-def test_runner_treats_verified_seed_classification_rejection_as_failure(task_db) -> None:
-    seed = "https://www.news.cn/20260801/seed.html"
+def test_runner_accepts_verified_seed_outside_discovery_keywords(task_db) -> None:
+    """A hand-verified seed is ingested even when its title omits the rule keyword.
+
+    The rule keyword gate exists to decide whether a *discovered* link belongs
+    to the rule; a verified seed already carries the human decision, and its
+    title/date are still matched exactly.
+    """
+
+    seed = "https://www.news.cn/20260801/speech.html"
+    title = "习近平：国家中长期经济社会发展战略若干重大问题"
+    task_id, _ = catalog(task_db, seed_urls=[(seed, True, title, date(2026, 8, 1))])
+    speech = article("2026-08-01", title=title, content="讲话全文。" * 40)
+
+    result = runner(task_db, FakeWebFetch(task_db, {seed: speech})).run(task_id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.title == title
+
+
+def test_runner_accepts_verified_seed_whose_expected_title_carries_site_suffix(task_db) -> None:
+    """Legacy seeds stored with ``-新华网`` must match the stripped live title."""
+
+    url = "https://www.news.cn/20260801/seed.html"
+    task_id, _ = catalog(
+        task_db,
+        seed_urls=[(url, True, "中共中央政治局召开会议-新华网", date(2026, 8, 1))],
+    )
+    client = FakeWebFetch(task_db, {url: article("2026-08-01", title="中共中央政治局召开会议")})
+
+    result = runner(task_db, client).run(task_id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.title == "中共中央政治局召开会议"
+
+
+def test_runner_verified_seed_with_content_below_minimum_still_fails(task_db) -> None:
+    """Bypassing discovery gates never bypasses the content-length floor."""
+
+    seed = "https://www.news.cn/20260801/short.html"
     task_id, _ = catalog(
         task_db,
         seed_urls=[(seed, True, "中共中央政治局召开会议", date(2026, 8, 1))],
     )
-    rejected = article("2026-08-01", content="新华社北京8月1日电 这不是会议导语。" + "内容。" * 30)
+    short = article("2026-08-01", content="短讯。")
 
-    result = runner(task_db, FakeWebFetch(task_db, {seed: rejected})).run(task_id)
+    result = runner(task_db, FakeWebFetch(task_db, {seed: short})).run(task_id)
 
     assert result.status is TaskStatus.FAILED
     with task_db() as db:

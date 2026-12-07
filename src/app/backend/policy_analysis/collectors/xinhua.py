@@ -233,7 +233,7 @@ class XinhuaCollector:
         host = normalized_http_hostname(canonical)
         published_at = self._published_at(article, canonical)
         cutoff_at = _as_beijing(cutoff)
-        title = _collapsed(_strip_site_suffix(article.title))
+        title = _collapsed(strip_site_suffix(article.title))
         normalized_title = title
         normalized_content = _collapsed(article.content)
         lead = normalized_content[:_LEAD_LIMIT]
@@ -292,7 +292,7 @@ class XinhuaCollector:
         full headline for verified seeds; an empty string means the page has no
         usable title and the extracted title should be kept.
         """
-        return _strip_site_suffix(extract_html_title(html))
+        return strip_site_suffix(extract_html_title(html))
 
     @staticmethod
     def _published_at(article: ExtractedArticle, canonical_url: str) -> datetime | None:
@@ -394,7 +394,7 @@ _SITE_TITLE_SUFFIX = re.compile(
 )
 
 
-def _strip_site_suffix(title: str) -> str:
+def strip_site_suffix(title: str) -> str:
     """剥离提取标题末尾的站点名装饰。
 
     网页 ``<title>`` 常带“标题-新华网”之类的站点后缀，而已核验种子

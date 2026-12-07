@@ -17,7 +17,7 @@ from policy_analysis.collectors.base import DiscoveredLink, ExtractedArticle, We
 from policy_analysis.collectors.csrc import CsrcCollector
 from policy_analysis.collectors.encoding import has_corrupted_text
 from policy_analysis.collectors.plenum import classify_packaged_plenum
-from policy_analysis.collectors.xinhua import XinhuaCollector
+from policy_analysis.collectors.xinhua import XinhuaCollector, strip_site_suffix
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService, PolicyWriteError
 from policy_analysis.sources.bootstrap import (
@@ -33,6 +33,12 @@ from policy_analysis.tasks.repository import TaskRepository, TaskRepositoryError
 from policy_analysis.tasks.schemas import TaskRequestSnapshot
 
 BEIJING = ZoneInfo("Asia/Shanghai")
+
+# Discovery keywords and source markers decide whether a *found* link belongs
+# to the rule. A verified seed is already hand-checked, so those gates must not
+# veto it; its title and date are still matched against the seed below. Hard
+# gates (domain, encoding, content length, time window) stay enforced.
+_SEED_DISCOVERY_GATES = frozenset({"TITLE_NOT_MATCHED", "LEAD_NOT_MATCHED", "SOURCE_NOT_OFFICIAL"})
 
 
 class WebFetch(Protocol):
@@ -183,6 +189,13 @@ class TaskRunner:
                         not classification.accepted and has_corrupted_text(classification.content)
                     ):
                         raise _ItemFailure("ARTICLE_TEXT_ENCODING_INVALID", "政策文字编码异常，无法采集。")
+                    if (
+                        not classification.accepted
+                        and candidate.verified_seed
+                        and classification.reason_code in _SEED_DISCOVERY_GATES
+                        and len(" ".join(classification.content.split())) >= self._minimum_content_chars
+                    ):
+                        classification = replace(classification, accepted=True)
                     seed_reason = _seed_mismatch(candidate, classification.title, classification.published_at)
                     if seed_reason:
                         raise _ItemFailure(seed_reason, "已核验种子元数据与页面不一致。")
@@ -556,7 +569,12 @@ def _is_people_article(url: str) -> bool:
 def _seed_mismatch(candidate: _Candidate, title: str, published_at: datetime | None) -> str | None:
     if not candidate.verified_seed:
         return None
-    if " ".join(title.split()) != " ".join((candidate.expected_title or "").split()):
+    # Seeds imported from page titles may still carry the site decoration
+    # ("-新华网") while the collector strips it from the live title. Normalize
+    # both sides before the exact comparison so such legacy seeds stay valid.
+    observed = " ".join(strip_site_suffix(title or "").split())
+    expected = " ".join(strip_site_suffix(candidate.expected_title or "").split())
+    if observed != expected:
         return "SEED_TITLE_MISMATCH"
     if published_at is None or published_at.astimezone(BEIJING).date() != candidate.expected_date:
         return "SEED_DATE_MISMATCH"
