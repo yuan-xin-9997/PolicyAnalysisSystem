@@ -75,6 +75,43 @@ class AISettings(StrictSettingsModel):
     max_body_bytes: int = Field(default=262144, ge=1024, le=4194304)
 
 
+class LLMSettings(StrictSettingsModel):
+    """Outbound OpenAI-compatible chat completions endpoint used for interpretation.
+
+    The script layer never depends on this: when ``base_url``/``model`` are empty
+    the interpretation task still runs and stores the mechanical diff only.
+    """
+
+    base_url: str = ""
+    api_key: SecretStr = SecretStr("")
+    model: str = ""
+    timeout_seconds: float = Field(default=180, gt=0, le=600)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_input_chars: int = Field(default=60000, ge=1000, le=400000)
+    max_output_tokens: int = Field(default=4096, ge=256, le=65536)
+    # Honour HTTP(S)_PROXY/NO_PROXY from the environment. Set false when the
+    # endpoint lives on the LAN and a global proxy would swallow the request.
+    trust_env: bool = True
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.base_url.strip() and self.model.strip())
+
+
+class InterpretationSettings(StrictSettingsModel):
+    """When new Politburo communiques should be interpreted automatically.
+
+    ``max_per_run`` caps a single trigger so a backfill of the 150-meeting
+    archive cannot queue the whole history at once (each run costs a model call).
+    """
+
+    auto_on_collection: bool = True
+    max_per_run: int = Field(default=5, ge=1, le=50)
+    daily_scan: bool = True
+    daily_scan_hour: int = Field(default=4, ge=0, le=23)
+    daily_scan_limit: int = Field(default=10, ge=1, le=50)
+
+
 class AppSettings(StrictSettingsModel):
     server: ServerSettings = Field(default_factory=ServerSettings)
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
@@ -84,6 +121,8 @@ class AppSettings(StrictSettingsModel):
     pagination: PaginationSettings = Field(default_factory=PaginationSettings)
     analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
     ai: AISettings = Field(default_factory=AISettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    interpretation: InterpretationSettings = Field(default_factory=InterpretationSettings)
 
 
 @dataclass(frozen=True, slots=True)

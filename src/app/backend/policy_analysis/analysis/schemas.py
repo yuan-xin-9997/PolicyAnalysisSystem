@@ -122,6 +122,11 @@ class PolicySentimentPoint(StrictModel):
     security_count: int = Field(ge=0)
     development_terms: list[SentimentTerm]
     security_terms: list[SentimentTerm]
+    agenda_kind: Literal["economic", "non_economic", "unspecified"]
+    agenda_label: str
+    scored: bool = Field(
+        description="false 表示该政策不含可计分的经济议程，score 恒为 0，不应绘入发展↔安全轴"
+    )
 
 
 class SentimentSourceRef(StrictModel):
@@ -150,6 +155,10 @@ class PolicySentimentDetail(StrictModel):
     development_terms: list[SentimentTerm]
     security_terms: list[SentimentTerm]
     keyword_source: str
+    agenda_kind: Literal["economic", "non_economic", "unspecified"]
+    agenda_label: str
+    agenda_note: str
+    scored: bool
 
 
 class SentimentKeywordDefaults(StrictModel):
@@ -238,6 +247,57 @@ class PolicySentimentResult(StrictModel):
     category: SentimentCategory | None
     items: list[PolicySentimentPoint]
     total: int = Field(ge=0)
+
+
+SentimentComparison = Literal["year_over_year", "previous"]
+
+
+class DisappearedTerm(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    term: str
+    topic: str
+    baseline_count: int = Field(ge=0)
+    consecutive_before: int = Field(
+        ge=0,
+        description="本次之前连续多少场会议用过该词；0 表示只在基准那一场用过",
+    )
+
+
+class FirstUseTerm(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    term: str
+    topic: str
+    count: int = Field(ge=1)
+
+
+class SentimentDeltaPoint(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    policy_id: int = Field(ge=1)
+    title: str
+    occurred_on: date
+    score: float = Field(ge=-100, le=100)
+    label: str
+    baseline_policy_id: int | None
+    baseline_occurred_on: date | None
+    baseline_score: float | None
+    delta: float | None
+    development_delta: int | None
+    security_delta: int | None
+    disappeared: list[DisappearedTerm]
+    first_use: list[FirstUseTerm]
+
+
+class SentimentDeltaResult(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    category: SentimentCategory | None
+    comparison: SentimentComparison
+    model: SentimentModelInfo
+    excluded: int = Field(ge=0, description="该类别中因不含经济议程而未计入差分轴的会议数")
+    items: list[SentimentDeltaPoint]
 
 
 MeetingBaseline = Literal["year_over_year", "previous"]

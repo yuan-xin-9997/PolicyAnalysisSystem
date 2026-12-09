@@ -24,5 +24,22 @@
     "top_words_default": 50,
     "min_word_length": 2,
     "max_policies_per_task": 100
+  },
+  "llm": {
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "timeout_seconds": 180,
+    "temperature": 0.2,
+    "max_input_chars": 60000,
+    "max_output_tokens": 4096,
+    "trust_env": true
+  },
+  "interpretation": {
+    "auto_on_collection": true,
+    "max_per_run": 5,
+    "daily_scan": true,
+    "daily_scan_hour": 4,
+    "daily_scan_limit": 10
   }
 }

@@ -36,6 +36,24 @@ describe('政策情绪图交互', () => {
         if (String(input).includes('/analysis/sentiment-keywords')) {
           return Promise.resolve(jsonResponse({ defaults: { development_keywords: ['发展'], security_keywords: ['安全'] }, categories: [] }))
         }
+        if (String(input).includes('/analysis/sentiment-deltas')) {
+          return Promise.resolve(
+            jsonResponse({
+              category: null,
+              comparison: 'year_over_year',
+              model: {
+                name: 'development-security-word',
+                version: 3,
+                score_min: -100,
+                score_max: 100,
+                threshold: 15,
+                description: '',
+              },
+              excluded: 0,
+              items: [],
+            }),
+          )
+        }
         if (String(input).includes('/analysis/sentiment')) {
           return Promise.resolve(
             jsonResponse({
@@ -53,6 +71,9 @@ describe('政策情绪图交互', () => {
                   security_count: 3,
                   development_terms: [{ term: '经济', count: 14 }],
                   security_terms: [],
+                  agenda_kind: 'economic',
+                  agenda_label: '经济议程',
+                  scored: true,
                 },
               ],
               total: 1,

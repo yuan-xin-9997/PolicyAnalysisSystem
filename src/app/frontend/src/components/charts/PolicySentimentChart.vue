@@ -7,6 +7,9 @@ import { formatBeijingDate } from '../../utils/time'
 import BaseChart from './BaseChart.vue'
 
 const props = defineProps<{ items: PolicySentimentPoint[] }>()
+// Meetings without an economic agenda are not on this axis at all; filtering here
+// as well keeps any future caller from plotting a meaningless zero.
+const scored = computed(() => props.items.filter((item) => item.scored))
 const emit = defineEmits<{
   openPolicy: [policyId: number]
   selectPolicy: [policyId: number]
@@ -94,7 +97,7 @@ interface TooltipParams {
 }
 
 const option = computed<EChartsOption>(() => {
-  const timestamps = props.items
+  const timestamps = scored.value
     .map((item) => Date.parse(item.occurred_on))
     .filter((value) => Number.isFinite(value))
   const first = timestamps.length ? Math.min(...timestamps) : Date.now() - 30 * 86_400_000
@@ -104,7 +107,7 @@ const option = computed<EChartsOption>(() => {
   const yearOnly = span > 2 * 365 * 86_400_000
   const axisFormatter = (value: number) =>
     formatBeijingDate(value).slice(0, yearOnly ? 4 : 7)
-  const ordered = [...props.items].sort(
+  const ordered = [...scored.value].sort(
     (left, right) =>
       left.occurred_on.localeCompare(right.occurred_on) || left.policy_id - right.policy_id,
   )
@@ -115,7 +118,7 @@ const option = computed<EChartsOption>(() => {
     cursor: 'pointer',
     itemStyle: { color: COLORS[label], opacity: 0.82 },
     emphasis: { scale: 1.5 },
-    data: props.items
+    data: scored.value
       .filter((item) => item.label === label)
       .map(
         (item): ScatterData => ({

@@ -125,15 +125,17 @@ curl -sS \
       },
       "keyword_config_version": 3,
       "sentiment": {
-        "score": -100.0,
-        "label": "安全",
+        "score": 0.0,
+        "label": "非经济",
         "development_count": 0,
-        "security_count": 35,
+        "security_count": 0,
         "development_terms": [],
-        "security_terms": [
-          { "term": "防汛", "count": 7 },
-          { "term": "抗旱", "count": 6 }
-        ]
+        "security_terms": [],
+        "keyword_source": "default",
+        "agenda_kind": "non_economic",
+        "agenda_label": "非经济议程",
+        "agenda_note": "未识别到经济议程（非经济会议，不计入发展↔安全轴）",
+        "scored": false
       }
     }
   ]
@@ -143,10 +145,21 @@ curl -sS \
 ### 情绪字段
 
 - `score`：`-100` 至 `100`；
-- `label`：`发展`（≥ 15）、`安全`（≤ -15）、`均衡`；
+- `label`：`发展`（≥ 15）、`安全`（≤ -15）、`均衡`；新增 `非经济`，仅在 `scored=false` 时出现；
 - `development_count` / `security_count`：发展词、安全词总出现次数；
 - `development_terms` / `security_terms`：贡献最大的词及次数（最多 5 个）。
 - `keyword_source`：`default` 表示使用系统默认词表，`category` 表示使用该政策类别的自定义词表。
+
+### 议程口径（新增，会影响已有数据）
+
+中央政治局会议的通稿可能同时包含经济、纪检、法治、防汛等多个议程。对整篇计分会让「多带一个纪检议程」显得像「政策转向安全」——实测中这类偏差可以到 15 分。
+
+- `agenda_kind`：`economic` / `non_economic` / `unspecified`（非政治局类别不区分议程，恒为 `unspecified`）；
+- `scored`：**是否进入「安全 ↔ 发展」轴**。`false` 时 `score` 恒为 `0`、`label` 为 `非经济`、词频计数全部为 0，不得当作「均衡」使用；
+- `agenda_note`：判定说明，便于排查；
+- 经济议程会议只统计经济段落，纪检/法治/应急等段落排除在外。
+
+**下游系统请以 `scored` 为准过滤**：不要把 `scored=false` 的 `0` 分当作中性信号，也不要把它算进均值或趋势线。
 
 计分公式：
 
@@ -200,6 +213,8 @@ curl -sS \
 接口的 OpenAPI 文档可在系统 `/docs` 查看。
 
 需要按政策类别获取事件发生时间、标题和原文链接的离散序列时，见 [政策节点（离散标的）数据接口](integration-policy-nodes.md)。
+
+需要「同比 / 较上次」的情绪分变化与消失词时，调用 `GET /api/v1/analysis/sentiment-deltas?category_id=<id>&comparison=year_over_year|previous`。返回每个计分会议的当期得分、基准会议得分、差值、发展词/安全词增减，以及 `disappeared`（此前用过、本次消失的词表词汇，含连续出现场次）与 `first_use`。顶层 `excluded` 表示该类因无经济议程而未进入差分的会议数。
 
 需要经济会议原句和词频差值时，可独立调用 `GET /api/v1/analysis/meeting-wording`。该接口沿用 `analysis:read`，可传 `policy_id` 和 `comparison=year_over_year|previous`，词频按两期经济议程正文使用同一主题词表计算。
 

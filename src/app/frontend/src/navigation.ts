@@ -35,6 +35,7 @@ export const SIDEBAR_NAVIGATION: readonly NavigationEntry[] = [
   { code: 'policies', label: '政策图谱', path: '/graph' },
   { code: 'policies', label: '政策数据库', path: '/policies' },
   { code: 'analysis', label: '政策分析', path: '/analysis' },
+  { code: 'analysis', label: '会议解读', path: '/interpretation' },
   { code: 'tasks', label: '任务中心', path: '/tasks' },
   {
     key: 'system',

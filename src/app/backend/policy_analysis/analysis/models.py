@@ -21,6 +21,7 @@ from policy_analysis.core.database import Base
 
 WORD_VALUE = "word_frequency"
 COMPARISON_VALUE = "policy_comparison"
+POLITBURO_INTERPRETATION_VALUE = "politburo_interpretation"
 
 
 class AnalysisTaskStatus(StrEnum):
@@ -34,7 +35,7 @@ class AnalysisTask(Base):
     __tablename__ = "analysis_tasks"
     __table_args__ = (
         CheckConstraint(
-            "task_type IN ('word_frequency', 'policy_comparison')",
+            "task_type IN ('word_frequency', 'policy_comparison', 'politburo_interpretation')",
             name="ck_analysis_tasks_task_type",
         ),
         CheckConstraint(

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from policy_analysis.analysis.agenda import AgendaScope, scope_for_category
 from policy_analysis.analysis.meeting_wording import compare_meetings
 from policy_analysis.analysis.models import AnalysisTask
 from policy_analysis.analysis.repository import AnalysisRepository, AnalysisRepositoryError
@@ -19,6 +20,8 @@ from policy_analysis.analysis.schemas import (
     AnalysisTaskPage,
     AnalysisTaskSummary,
     CreateAnalysisTaskResponse,
+    DisappearedTerm,
+    FirstUseTerm,
     MeetingBaseline,
     MeetingWordingResult,
     PolicyComparisonReport,
@@ -29,6 +32,9 @@ from policy_analysis.analysis.schemas import (
     PolicySentimentResult,
     SentimentCategory,
     SentimentCategoryRef,
+    SentimentComparison,
+    SentimentDeltaPoint,
+    SentimentDeltaResult,
     SentimentKeywordCategory,
     SentimentKeywordDefaults,
     SentimentKeywordSettingsResult,
@@ -42,12 +48,15 @@ from policy_analysis.analysis.schemas import (
 )
 from policy_analysis.analysis.sentiment import (
     DEVELOPMENT_KEYWORDS,
+    LABEL_THRESHOLD,
     MODEL_DESCRIPTION,
     MODEL_NAME,
     MODEL_VERSION,
     SECURITY_KEYWORDS,
     analyze_sentiment,
+    unscored_sentiment,
 )
+from policy_analysis.analysis.vocabulary import term_lifecycle
 from policy_analysis.core.errors import APIError
 
 
@@ -214,11 +223,12 @@ class AnalysisService:
             else:
                 development_keywords = tuple(_json_keywords(setting.development_keywords_json))
                 security_keywords = tuple(_json_keywords(setting.security_keywords_json))
-            result = analyze_sentiment(
+            result, agenda = _score_with_agenda(
                 policy.title,
                 policy.content_text,
-                development_keywords=development_keywords,
-                security_keywords=security_keywords,
+                category.code,
+                development_keywords,
+                security_keywords,
             )
             occurred_on = (
                 policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
@@ -248,6 +258,10 @@ class AnalysisService:
                             SentimentTerm(term=term.term, count=term.count) for term in result.security_terms
                         ],
                         keyword_source="category" if setting is not None else "default",
+                        agenda_kind=agenda.kind,
+                        agenda_label=agenda.label,
+                        agenda_note=agenda.reason,
+                        scored=agenda.scored,
                     ),
                 )
             )
@@ -321,11 +335,12 @@ class AnalysisService:
         if selected is not None:
             development_keywords, security_keywords = self._keywords_for_category(selected.id)
             for policy in self.repository.sentiment_policies(selected.id):
-                result = analyze_sentiment(
+                result, agenda = _score_with_agenda(
                     policy.title,
                     policy.content_text,
-                    development_keywords=development_keywords,
-                    security_keywords=security_keywords,
+                    selected.code,
+                    development_keywords,
+                    security_keywords,
                 )
                 occurred_on = (
                     policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
@@ -347,6 +362,9 @@ class AnalysisService:
                         security_terms=[
                             SentimentTerm(term=term.term, count=term.count) for term in result.security_terms
                         ],
+                        agenda_kind=agenda.kind,
+                        agenda_label=agenda.label,
+                        scored=agenda.scored,
                     )
                 )
             items.sort(key=lambda item: (item.occurred_on, item.policy_id))
@@ -355,6 +373,136 @@ class AnalysisService:
             category=selected,
             items=items,
             total=len(items),
+        )
+
+    def sentiment_deltas(
+        self, category_id: int | None, comparison: SentimentComparison
+    ) -> SentimentDeltaResult:
+        """Score change against a baseline, plus the words that went silent."""
+        categories = [
+            SentimentCategory(
+                id=int(row["id"]),
+                code=str(row["code"]),
+                name=str(row["name"]),
+                policy_count=int(row["policy_count"]),
+                keyword_config_version=int(row["keyword_config_version"]),
+            )
+            for row in self.repository.sentiment_categories()
+        ]
+        if category_id is None:
+            selected = categories[0] if categories else None
+        else:
+            selected = next((category for category in categories if category.id == category_id), None)
+            if selected is None:
+                raise APIError(
+                    status_code=404,
+                    code="POLICY_CATEGORY_NOT_FOUND",
+                    message="政策类别不存在或暂无可分析政策。",
+                )
+
+        model = SentimentModelInfo(
+            name=MODEL_NAME,
+            version=MODEL_VERSION,
+            score_min=-100,
+            score_max=100,
+            threshold=LABEL_THRESHOLD,
+            description=MODEL_DESCRIPTION,
+        )
+        if selected is None:
+            return SentimentDeltaResult(
+                category=None, comparison=comparison, model=model, excluded=0, items=[]
+            )
+
+        development_keywords, security_keywords = self._keywords_for_category(selected.id)
+        policies = sorted(self.repository.sentiment_policies(selected.id), key=lambda policy: (policy.id,))
+        policies.sort(key=lambda policy: (_meeting_day(policy), policy.id))
+
+        scored: list[tuple[object, object]] = []
+        excluded = 0
+        for policy in policies:
+            scope = scope_for_category(selected.code, policy.content_text)
+            if not scope.scored:
+                excluded += 1
+                continue
+            scored.append((policy, scope))
+
+        if not scored:
+            return SentimentDeltaResult(
+                category=selected, comparison=comparison, model=model, excluded=excluded, items=[]
+            )
+
+        texts = [policy.content_text for policy, _ in scored]
+        days = [_meeting_day(policy) for policy, _ in scored]
+        scores = [
+            analyze_sentiment(
+                policy.title,
+                scope.text,
+                development_keywords=development_keywords,
+                security_keywords=security_keywords,
+            )
+            for policy, scope in scored
+        ]
+
+        items: list[SentimentDeltaPoint] = []
+        for index, (policy, _scope) in enumerate(scored):
+            baseline_index = _baseline_for(index, days, comparison)
+            current = scores[index]
+            if baseline_index is None:
+                baseline = None
+                delta = None
+                development_delta = None
+                security_delta = None
+                disappeared: list[DisappearedTerm] = []
+                first_use: list[FirstUseTerm] = []
+            else:
+                baseline = scored[baseline_index][0]
+                baseline_score = scores[baseline_index]
+                delta = round(current.score - baseline_score.score, 1)
+                development_delta = current.development_count - baseline_score.development_count
+                security_delta = current.security_count - baseline_score.security_count
+                appeared, silenced = term_lifecycle(
+                    texts[index],
+                    texts[:index],
+                    texts[baseline_index],
+                )
+                disappeared = [
+                    DisappearedTerm(
+                        term=item["term"],
+                        topic=item["topic"],
+                        baseline_count=item["baseline"],
+                        consecutive_before=item["consecutive_before"],
+                    )
+                    for item in silenced
+                ]
+                first_use = [
+                    FirstUseTerm(term=item["term"], topic=item["topic"], count=item["current"])
+                    for item in appeared
+                ]
+
+            items.append(
+                SentimentDeltaPoint(
+                    policy_id=policy.id,
+                    title=policy.title,
+                    occurred_on=days[index],
+                    score=current.score,
+                    label=current.label,
+                    baseline_policy_id=None if baseline is None else baseline.id,
+                    baseline_occurred_on=None if baseline is None else _meeting_day(baseline),
+                    baseline_score=None if baseline is None else scores[baseline_index].score,
+                    delta=delta,
+                    development_delta=development_delta,
+                    security_delta=security_delta,
+                    disappeared=disappeared,
+                    first_use=first_use,
+                )
+            )
+
+        return SentimentDeltaResult(
+            category=selected,
+            comparison=comparison,
+            model=model,
+            excluded=excluded,
+            items=items,
         )
 
     def get_comparison_report(self, task_id: int) -> PolicyComparisonReport:
@@ -481,3 +629,45 @@ def _task_to_summary(task: AnalysisTask) -> AnalysisTaskSummary:
 
 
 __all__ = ["AnalysisService"]
+
+
+def _score_with_agenda(
+    title: str,
+    content: str,
+    category_code: str,
+    development_keywords: tuple[str, ...] | None,
+    security_keywords: tuple[str, ...] | None,
+) -> tuple[object, AgendaScope]:
+    """Score only the economic agenda; out-of-scope meetings are not scored."""
+    scope = scope_for_category(category_code, content)
+    if not scope.scored:
+        return unscored_sentiment(), scope
+    return (
+        analyze_sentiment(
+            title,
+            scope.text,
+            development_keywords=development_keywords,
+            security_keywords=security_keywords,
+        ),
+        scope,
+    )
+
+
+def _meeting_day(policy) -> date:
+    return policy.occurred_on or policy.published_at.astimezone(ZoneInfo("Asia/Shanghai")).date()
+
+
+def _baseline_for(index: int, days: list[date], comparison: SentimentComparison) -> int | None:
+    """Return the index of the baseline meeting, or None.
+
+    ``year_over_year`` needs the same calendar month a year earlier; ``previous``
+    takes the immediately preceding scored meeting.
+    """
+    day = days[index]
+    for candidate in range(index - 1, -1, -1):
+        other = days[candidate]
+        if comparison == "previous":
+            return candidate
+        if other.year == day.year - 1 and other.month == day.month:
+            return candidate
+    return None

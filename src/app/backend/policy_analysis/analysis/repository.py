@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.analysis.models import (
     COMPARISON_VALUE,
+    POLITBURO_INTERPRETATION_VALUE,
     WORD_VALUE,
     AnalysisComparisonReport,
     AnalysisTask,
@@ -63,7 +64,7 @@ class AnalysisRepository:
         unique_ids = list(dict.fromkeys(policy_ids))
         if not unique_ids:
             raise AnalysisRepositoryError("ANALYSIS_POLICY_IDS_EMPTY", "至少选择一篇政策。")
-        if task_type not in {WORD_VALUE, COMPARISON_VALUE}:
+        if task_type not in {WORD_VALUE, COMPARISON_VALUE, POLITBURO_INTERPRETATION_VALUE}:
             raise AnalysisRepositoryError("ANALYSIS_TASK_TYPE_INVALID", "分析任务类型无效。")
         if task_type == COMPARISON_VALUE and len(unique_ids) < 2:
             raise AnalysisRepositoryError("COMPARISON_REQUIRES_TWO_POLICIES", "政策比对至少需要两篇政策。")

@@ -10,6 +10,7 @@ import {
 import AppLayout from '../layouts/AppLayout.vue'
 import { useAuthStore, type PageCode } from '../stores/auth'
 import AnalysisView from '../views/analysis/AnalysisView.vue'
+import InterpretationView from '../views/analysis/InterpretationView.vue'
 import AiAccessView from '../views/AiAccessView.vue'
 import LoginView from '../views/LoginView.vue'
 import NoAccessView from '../views/NoAccessView.vue'
@@ -55,6 +56,12 @@ const routes: RouteRecordRaw[] = [
       },
       { path: 'push', name: 'push', component: PlaceholderView, props: { page: 'push' }, meta: { page: 'push' } },
       { path: 'analysis', name: 'analysis', component: AnalysisView, meta: { page: 'analysis' } },
+      {
+        path: 'interpretation',
+        name: 'interpretation',
+        component: InterpretationView,
+        meta: { page: 'analysis' },
+      },
       { path: 'users', name: 'users', component: UsersView, meta: { page: 'users' } },
       { path: 'settings', name: 'settings', component: SettingsView, meta: { page: 'settings' } },
       { path: 'settings/ai-access', name: 'ai-access', component: AiAccessView },

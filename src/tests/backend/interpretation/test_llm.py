@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+from policy_analysis.interpretation.differ import load_lexicon
+from policy_analysis.interpretation.llm import (
+    ChatClient,
+    LLMError,
+    _endpoint,
+    extract_json,
+    interpret,
+)
+
+VALID = {
+    "headline": "定调 2027",
+    "one_liner": "稳字当头",
+    "sections": [],
+    "readings": [],
+    "institutional": [],
+    "predictions": [],
+    "caveats": ["样本偏差"],
+}
+
+
+def test_endpoint_accepts_three_common_base_url_forms() -> None:
+    assert _endpoint("https://api.example.com") == "https://api.example.com/v1/chat/completions"
+    assert _endpoint("https://api.example.com/v1") == "https://api.example.com/v1/chat/completions"
+    assert (
+        _endpoint("https://api.example.com/v1/chat/completions")
+        == "https://api.example.com/v1/chat/completions"
+    )
+
+
+def test_endpoint_rejects_empty_base() -> None:
+    with pytest.raises(LLMError):
+        _endpoint("   ")
+
+
+def test_extract_json_handles_fences_and_surrounding_prose() -> None:
+    fenced = "```json\n" + json.dumps(VALID, ensure_ascii=False) + "\n```"
+    assert extract_json(fenced)["headline"] == "定调 2027"
+    prose = "好的，下面是结果：\n" + json.dumps(VALID, ensure_ascii=False) + "\n希望有帮助。"
+    assert extract_json(prose)["one_liner"] == "稳字当头"
+
+
+def test_extract_json_respects_braces_inside_strings() -> None:
+    payload = dict(VALID)
+    payload["headline"] = "含 {大括号} 的标题"
+    raw = "前缀 " + json.dumps(payload, ensure_ascii=False) + " 后缀"
+    assert extract_json(raw)["headline"] == "含 {大括号} 的标题"
+
+
+def test_extract_json_rejects_garbage() -> None:
+    with pytest.raises(LLMError):
+        extract_json("完全没有 JSON")
+    with pytest.raises(LLMError):
+        extract_json('{"a": 1')
+
+
+def _completion(content: str) -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+
+def test_client_posts_openai_compatible_payload_and_headers() -> None:
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return _completion("ok")
+
+    client = ChatClient(
+        "https://api.example.com/v1",
+        "secret-key",
+        "demo-model",
+        transport=httpx.MockTransport(handler),
+    )
+    assert client.complete("sys", "user") == "ok"
+    assert seen["url"] == "https://api.example.com/v1/chat/completions"
+    assert seen["auth"] == "Bearer secret-key"
+    body = seen["body"]
+    assert isinstance(body, dict)
+    assert body["model"] == "demo-model"
+    assert body["messages"][0]["content"] == "sys"
+
+
+def test_client_surfaces_http_errors_without_leaking_secrets() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(401, json={"error": "bad key"})
+
+    client = ChatClient(
+        "https://api.example.com", "super-secret", "m", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(LLMError) as error:
+        client.complete("s", "u")
+    assert "401" in str(error.value)
+    assert "super-secret" not in str(error.value)
+
+
+def test_interpret_repairs_once_when_first_reply_is_not_json() -> None:
+    replies = iter(["这不是 JSON", json.dumps(VALID, ensure_ascii=False)])
+
+    class Stub:
+        model = "stub"
+
+        def complete(self, system: str, user: str) -> str:
+            del system, user
+            return next(replies)
+
+    payload, response = interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+    assert payload["headline"] == "定调 2027"
+    assert response.repaired is True
+
+
+def test_interpret_repairs_when_required_keys_are_missing() -> None:
+    broken = {key: value for key, value in VALID.items() if key != "predictions"}
+    replies = iter([json.dumps(broken, ensure_ascii=False), json.dumps(VALID, ensure_ascii=False)])
+
+    class Stub:
+        model = "stub"
+
+        def complete(self, system: str, user: str) -> str:
+            del system, user
+            return next(replies)
+
+    payload, response = interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+    assert "predictions" in payload
+    assert response.repaired is True
+
+
+def test_interpret_raises_when_repair_also_fails() -> None:
+    class Stub:
+        model = "stub"
+
+        def complete(self, system: str, user: str) -> str:
+            del system, user
+            return "still not json"
+
+    with pytest.raises(LLMError):
+        interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+
+
+def test_client_can_ignore_environment_proxies(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return _completion("ok")
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("NO_PROXY", "")
+    client = ChatClient(
+        "http://10.0.0.5:8000/v1",
+        "",
+        "local-model",
+        trust_env=False,
+        transport=httpx.MockTransport(handler),
+    )
+    assert client.complete("s", "u") == "ok"
+    assert captured["url"] == "http://10.0.0.5:8000/v1/chat/completions"

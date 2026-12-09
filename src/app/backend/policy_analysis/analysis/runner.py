@@ -10,7 +10,11 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.analysis import engine
-from policy_analysis.analysis.models import COMPARISON_VALUE, AnalysisTaskStatus
+from policy_analysis.analysis.models import (
+    COMPARISON_VALUE,
+    POLITBURO_INTERPRETATION_VALUE,
+    AnalysisTaskStatus,
+)
 from policy_analysis.analysis.repository import AnalysisRepository, AnalysisRepositoryError
 
 _logger = logging.getLogger(__name__)
@@ -24,11 +28,14 @@ class AnalysisRunner:
         min_word_length: int = 2,
         top_words_default: int = 50,
         now: Callable[[], datetime] | None = None,
+        interpretation_runner: Callable[[int], AnalysisTaskStatus] | None = None,
     ) -> None:
         self._sessions = sessions
         self._min_word_length = min_word_length
         self._top_words_default = top_words_default
         self._now = now or (lambda: datetime.now(UTC))
+        # Delegated so this runner stays free of model/network dependencies.
+        self._interpretation_runner = interpretation_runner
 
     def run_claimed(self, task_id: int) -> AnalysisTaskStatus:
         repository = AnalysisRepository(self._sessions)
@@ -36,6 +43,10 @@ class AnalysisRunner:
             task = repository.get(task_id)
             if task is None:
                 raise AnalysisRepositoryError("ANALYSIS_TASK_NOT_FOUND", "分析任务不存在。")
+            if task.task_type == POLITBURO_INTERPRETATION_VALUE:
+                if self._interpretation_runner is None:
+                    raise AnalysisRepositoryError("INTERPRETATION_UNAVAILABLE", "会议解读组件未启用。")
+                return self._interpretation_runner(task_id)
             if task.task_type == COMPARISON_VALUE:
                 return self._run_comparison(repository, task_id)
             policies = repository.load_policies(task_id)

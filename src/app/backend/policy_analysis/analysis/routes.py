@@ -22,6 +22,8 @@ from policy_analysis.analysis.schemas import (
     PolicyComparisonReport,
     PolicySentimentFeed,
     PolicySentimentResult,
+    SentimentComparison,
+    SentimentDeltaResult,
     SentimentKeywordCategory,
     SentimentKeywordSettingsResult,
     SentimentKeywordUpdateRequest,
@@ -124,6 +126,17 @@ def get_policy_sentiment(
     service: AnalysisService = Depends(get_analysis_service),
 ) -> PolicySentimentResult:
     return service.policy_sentiment(category_id)
+
+
+@router.get("/sentiment-deltas", response_model=SentimentDeltaResult)
+def get_sentiment_deltas(
+    category_id: Annotated[int | None, Query(ge=1)] = None,
+    comparison: SentimentComparison = "year_over_year",
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> SentimentDeltaResult:
+    """Sentiment change against last year's same month, or the previous meeting."""
+    return service.sentiment_deltas(category_id, comparison)
 
 
 @router.get("/meeting-wording", response_model=MeetingWordingResult)

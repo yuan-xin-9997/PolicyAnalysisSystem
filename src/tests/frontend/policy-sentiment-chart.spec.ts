@@ -32,6 +32,9 @@ const points: PolicySentimentPoint[] = [
     security_count: 3,
     development_terms: [{ term: '经济', count: 14 }],
     security_terms: [],
+    agenda_kind: 'economic',
+    agenda_label: '经济议程',
+    scored: true,
   },
   {
     policy_id: 26,
@@ -44,6 +47,9 @@ const points: PolicySentimentPoint[] = [
     security_count: 8,
     development_terms: [],
     security_terms: [{ term: '安全', count: 4 }],
+    agenda_kind: 'non_economic',
+    agenda_label: '非经济议程',
+    scored: false,
   },
 ]
 
@@ -56,10 +62,8 @@ describe('政策情绪图', () => {
       series: Array<{ name: string; data: unknown[] }>
     }
     const trend = option.series.find((series) => series.name === '情绪走势')
-    expect(trend?.data).toEqual([
-      ['2024-09-26', 75],
-      ['2026-06-30', -100],
-    ])
+    // 防汛会没有经济议程，不进坐标轴
+    expect(trend?.data).toEqual([['2024-09-26', 75]])
 
     const handler = chart.on.mock.calls.find(([name]) => name === 'dblclick')?.[1] as (
       params: unknown,

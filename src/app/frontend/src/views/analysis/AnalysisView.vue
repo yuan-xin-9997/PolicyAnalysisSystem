@@ -17,6 +17,7 @@ import { useAuthStore } from '../../stores/auth'
 import { formatBeijingTime } from '../../utils/time'
 import WordCloudChart from '../../components/charts/WordCloudChart.vue'
 import PolicySentimentChart from '../../components/charts/PolicySentimentChart.vue'
+import SentimentDeltaPanel from './SentimentDeltaPanel.vue'
 import RelationGraphChart from '../../components/charts/RelationGraphChart.vue'
 import MeetingWordingPanel from './MeetingWordingPanel.vue'
 
@@ -65,15 +66,23 @@ const selectedKeywordCategory = computed(
     ) ?? null,
 )
 
+const scoredSentimentItems = computed(() =>
+  (sentiment.value?.items ?? []).filter((item) => item.scored),
+)
+
+const unscoredSentimentCount = computed(
+  () => (sentiment.value?.items ?? []).filter((item) => !item.scored).length,
+)
+
 const selectedSentimentPolicy = computed(() => {
   const id = chartSelection.value?.policyId
   if (id === undefined) return null
-  return sentiment.value?.items.find((item) => item.policy_id === id) ?? null
+  return scoredSentimentItems.value.find((item) => item.policy_id === id) ?? null
 })
 
 const sentimentBreakdown = computed(() => {
   const counts = { 发展: 0, 安全: 0, 均衡: 0 }
-  for (const item of sentiment.value?.items ?? []) {
+  for (const item of scoredSentimentItems.value) {
     if (item.label === '发展' || item.label === '安全' || item.label === '均衡') {
       counts[item.label] += 1
     }
@@ -370,10 +379,10 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
 
       <p v-if="sentimentError" role="alert" class="state-card error-state">{{ sentimentError }}</p>
       <p v-else-if="sentimentLoading" class="state-card">正在计算政策用词情绪…</p>
-      <template v-else-if="sentiment && sentiment.items.length > 0">
+      <template v-else-if="sentiment && scoredSentimentItems.length > 0">
         <div class="sentiment-chart-card">
           <PolicySentimentChart
-            :items="sentiment.items"
+            :items="scoredSentimentItems"
             @open-policy="openPolicy"
             @select-policy="chartSelection = { policyId: $event }"
           />
@@ -407,16 +416,26 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
           <span class="sentiment-count development">发展 {{ sentimentBreakdown.发展 }} 篇</span>
           <span class="sentiment-count security">安全 {{ sentimentBreakdown.安全 }} 篇</span>
           <span class="sentiment-count balanced">均衡 {{ sentimentBreakdown.均衡 }} 篇</span>
-          <span class="sentiment-total">共 {{ sentiment.total }} 篇</span>
+          <span class="sentiment-total">共 {{ scoredSentimentItems.length }} 篇</span>
+          <span v-if="unscoredSentimentCount > 0" class="sentiment-total">
+            另有 {{ unscoredSentimentCount }} 场非经济议程未计入
+          </span>
         </div>
       </template>
+      <p v-else-if="unscoredSentimentCount > 0" class="state-card">
+        该类别共 {{ unscoredSentimentCount }} 场会议，均不含经济议程，因此不计入发展↔安全轴。
+      </p>
       <p v-else class="state-card">该类别暂无可分析政策。</p>
 
       <p class="sentiment-method">
         评分方法：发展词与安全词按出现次数计分，
         <code>(发展词 - 安全词) / (发展词 + 安全词) × 100</code>；
-        ±15 以内记为均衡。悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
+        ±15 以内记为均衡。政治局会议通稿只对<b>经济议程段落</b>计分——纪检、法治、防汛等议程的词汇不计入，
+        否则同一篇通稿会因为多带一个议程而显得"更偏安全"；不含经济议程的会议整场不进入该轴。
+        悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
       </p>
+
+      <SentimentDeltaPanel :category-id="sentimentCategoryId" />
 
       <MeetingWordingPanel :chart-selection="chartSelection" />
 

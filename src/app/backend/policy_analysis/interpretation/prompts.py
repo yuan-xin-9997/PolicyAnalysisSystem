@@ -1,0 +1,156 @@
+# ruff: noqa: E501 - prompt prose is line-wrapped for the model, not for the linter.
+"""Prompt construction for the narrative half of the pipeline.
+
+The model is not asked to read the communique and free-associate. It receives the
+already-computed diff and is asked to write a bounded, structured interpretation
+whose every claim can be checked back against that diff.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from policy_analysis.interpretation.differ import Lexicon
+
+SYSTEM_PROMPT = """你是一名政策文本分析助手，任务是对「中共中央政治局会议」通稿做结构化解读。
+
+你可以读到的只有系统提供的确定性差分数据（原句、字数、词频、首次出现、消失词）。你的工作是解释这些变化，而不是复述或补充事实。
+
+硬性规则，违反任意一条输出即被判为不合格：
+
+1. 事实（fact）必须配 quote，且 quote 必须从通稿原文逐字复制，不得改写、不得拼接、不得加省略号。系统会逐字核对，对不上的引文会被删除，事实标签会降级为推断。
+2. 每一条差异解读（readings）必须给出至少两条互相竞争的解释（translations），其中至少一条是「非政策性解释」（basis 取 rhetoric、agenda 或 convention），也就是承认这可能只是行文取舍、议程变化或表述惯例。只给一条解释、或只给政策性解释，会被标记为过度解读。
+3. 禁止使用绝对化表达：史无前例、前所未有、必将、必然、一定、毫无疑问、稳赚、暴涨、财富密码等。系统会扫描并把它们替换成中性表述。
+4. 判断（predictions）必须可证伪：每条都要有验证指标、验证时间点（YYYY-MM-DD，距今 14 天到 24 个月之间）和「什么情况下这条判断算错」。
+5. 置信度分布要诚实。若超过一半的条目都是 high，系统会强制下调。
+6. 只输出 JSON，不要输出 Markdown 代码块、解释文字或前后缀。
+
+已知样本偏差（务必写进 caveats）：单份通稿也可能因为篇幅、议程合并、重复表述被合并而删掉某些词，删词不等于政策转向。"""
+
+OUTPUT_SCHEMA = """{
+  "headline": "对本次会议的一句话定性，不得超过 40 字",
+  "one_liner": "三条以内的省流结论，用'；'分隔",
+  "sections": [
+    {
+      "key": "positioning | assessment | guidance | tasks | discipline | external",
+      "title": "小节标题",
+      "text": "正文，允许 150-400 字",
+      "color": "fact | inference | prediction",
+      "confidence": "low | medium | high",
+      "quote": "color 为 fact 时必填，逐字原文"
+    }
+  ],
+  "readings": [
+    {
+      "change_id": "必须来自输入 changes 里的 change_id",
+      "translation": "这句话在制度上意味着什么",
+      "translations": [
+        {"hypothesis": "一种解释", "basis": "policy | rhetoric | agenda | convention", "confidence": "low | medium | high"}
+      ]
+    }
+  ],
+  "institutional": [
+    {
+      "text": "制度翻译：谁收权、谁放权、谁出钱、谁让利",
+      "winners": "受益方",
+      "losers": "受损方",
+      "color": "inference",
+      "confidence": "low | medium | high",
+      "quote": "支撑这段的原文（可留空）"
+    }
+  ],
+  "predictions": [
+    {
+      "claim": "可证伪的判断",
+      "verify_indicator": "看什么数据或文件来验证",
+      "verify_by": "YYYY-MM-DD",
+      "falsified_if": "出现什么情况算这条判断错了",
+      "confidence": "low | medium | high"
+    }
+  ],
+  "caveats": ["这份解读最可能出错的地方"]
+}"""
+
+
+def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int = 60000) -> str:
+    compact = _compact_diff(diff)
+    body = json.dumps(compact, ensure_ascii=False, indent=1)
+    if len(body) > max_chars:
+        compact = _trim(compact, max_chars)
+        body = json.dumps(compact, ensure_ascii=False, indent=1)
+
+    non_policy = "、".join(lexicon.non_policy_explanations)
+    return f"""下面是本次政治局会议的确定性差分数据（JSON）。请据此撰写结构化解读。
+
+【输出 JSON 结构】
+{OUTPUT_SCHEMA}
+
+【可用的非政策性解释（至少选一条写进 translations）】
+{non_policy}
+
+【差分数据】
+{body}
+
+【写作要求】
+- 优先解释 changes 里字数越大的条目，它们通常是政策信号；小的标点类差异只在很确定时才解释。
+- confounders 里列出的干扰因素（议程变化、段落类型增减、篇幅变化）必须先排除，再谈政策含义。
+- disappeared 里的词，必须至少给出「政策退场」和「表述取舍/议程合并」两种解释。
+- first_use 里的词，要指出它的历史坐标（多少场会议以来首次）。
+- 至少写 3 条 predictions，覆盖不同时间尺度（3 个月内、6-12 个月）。
+- 只输出 JSON。"""
+
+
+def _compact_diff(diff: dict[str, Any]) -> dict[str, Any]:
+    """Trim the diff to what the model needs, keeping every quotable sentence."""
+    changes = [
+        {
+            "change_id": item["change_id"],
+            "kind": item["kind"],
+            "role": item.get("role_label", ""),
+            "before": item.get("before", ""),
+            "after": item.get("after", ""),
+        }
+        for item in diff.get("changes", [])[:80]
+    ]
+    topics = [
+        {
+            "topic": row["name"],
+            "current": row["current"],
+            "baseline": row["baseline"],
+            "delta": row["delta"],
+            "terms": [
+                {"term": term["term"], "current": term["current"], "baseline": term["baseline"]}
+                for term in row["terms"][:8]
+            ],
+        }
+        for row in diff.get("term_matrix", {}).get("topics", [])[:14]
+    ]
+    return {
+        "meeting": diff.get("meeting"),
+        "baseline": diff.get("baseline"),
+        "confounders": diff.get("confounders", []),
+        "structure": diff.get("structure", {}).get("paragraphs", []),
+        "stats": diff.get("stats", {}),
+        "changes": changes,
+        "term_matrix": topics,
+        "first_use": diff.get("first_use", []),
+        "disappeared": diff.get("disappeared", []),
+    }
+
+
+def _trim(compact: dict[str, Any], max_chars: int) -> dict[str, Any]:
+    trimmed = dict(compact)
+    changes = list(trimmed.get("changes", []))
+    while changes and len(json.dumps({**trimmed, "changes": changes}, ensure_ascii=False)) > max_chars:
+        changes = changes[:-5] if len(changes) > 10 else changes[:-1]
+    trimmed["changes"] = changes
+    trimmed["truncated"] = True
+    return trimmed
+
+
+REPAIR_PROMPT = """上一次输出不是合法 JSON，或缺少必需字段。错误信息：
+{error}
+
+请只重新输出一个完整合法的 JSON 对象，不要包含代码块标记或任何解释文字。必须包含 headline、one_liner、sections、readings、institutional、predictions、caveats 这些字段。差分数据如下：
+{body}"""

@@ -53,6 +53,9 @@ const sentiment = {
       security_count: 8,
       development_terms: [],
       security_terms: [{ term: '安全', count: 4 }, { term: '防汛', count: 2 }],
+      agenda_kind: 'non_economic',
+      agenda_label: '非经济议程',
+      scored: false,
     },
     {
       policy_id: 9,
@@ -65,9 +68,36 @@ const sentiment = {
       security_count: 3,
       development_terms: [{ term: '经济', count: 14 }, { term: '发展', count: 7 }],
       security_terms: [{ term: '风险', count: 1 }],
+      agenda_kind: 'economic',
+      agenda_label: '经济议程',
+      scored: true,
     },
   ],
   total: 2,
+}
+
+const sentimentDeltas = {
+  category: sentiment.category,
+  comparison: 'year_over_year',
+  model: { name: 'development-security-word', version: 3, score_min: -100, score_max: 100, threshold: 15, description: '' },
+  excluded: 1,
+  items: [
+    {
+      policy_id: 9,
+      title: '分析研究当前经济形势和经济工作',
+      occurred_on: '2024-09-26',
+      score: 75,
+      label: '发展',
+      baseline_policy_id: 3,
+      baseline_occurred_on: '2023-07-24',
+      baseline_score: 60,
+      delta: 15,
+      development_delta: 5,
+      security_delta: -1,
+      disappeared: [{ term: '逆周期', topic: '宏观政策', baseline_count: 1, consecutive_before: 2 }],
+      first_use: [{ term: '止跌回稳', topic: '房地产', count: 1 }],
+    },
+  ],
 }
 
 const sentimentKeywords = {
@@ -165,6 +195,7 @@ function mockFetch(task: object = succeededTask, list: object[] = [succeededTask
       }
       return Promise.resolve(jsonResponse(sentimentKeywords))
     }
+    if (url.includes('/analysis/sentiment-deltas')) return Promise.resolve(jsonResponse(sentimentDeltas))
     if (url.includes('/analysis/sentiment')) return Promise.resolve(jsonResponse(sentiment))
     if (url.includes('/comparison-report')) return Promise.resolve(jsonResponse(comparisonReport))
     if (url.includes('/words')) return Promise.resolve(jsonResponse(words))
@@ -237,13 +268,35 @@ describe('政策分析', () => {
 
     expect(await screen.findByRole('heading', { name: '政策用词情绪' })).toBeInTheDocument()
     expect(await screen.findByText('发展 1 篇')).toBeInTheDocument()
-    expect(screen.getByText('安全 1 篇')).toBeInTheDocument()
+    // 防汛会没有经济议程，被排除在轴外，因此安全计数为 0
+    expect(screen.getByText('安全 0 篇')).toBeInTheDocument()
     expect(screen.getByText('均衡 0 篇')).toBeInTheDocument()
+    expect(screen.getByText('另有 1 场非经济议程未计入')).toBeInTheDocument()
     expect(screen.getByLabelText('政策类别')).toHaveValue('1')
 
     await fireEvent.update(screen.getByLabelText('政策类别'), '2')
     await waitFor(() =>
       expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('category_id=2'))).toBe(true),
+    )
+  })
+
+  it('情绪差分区给出同比变化与消失词，并说明排除口径', async () => {
+    const fetchMock = mockFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    await renderAnalysis()
+
+    expect(await screen.findByRole('heading', { name: '情绪差分' })).toBeInTheDocument()
+    expect(await screen.findByText('+15.0')).toBeInTheDocument()
+    expect(screen.getByText('逆周期 · 2场')).toBeInTheDocument()
+    expect(screen.getByText(/已排除 1 场不含经济议程的会议/)).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '较上次' }))
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          (call) => String(call[0]).includes('sentiment-deltas') && String(call[0]).includes('comparison=previous'),
+        ),
+      ).toBe(true),
     )
   })
 

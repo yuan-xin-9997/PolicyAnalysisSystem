@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import RLock
@@ -29,6 +29,8 @@ from policy_analysis.collectors.webfetch import WebFetchClient
 from policy_analysis.core.database import build_engine, session_factory
 from policy_analysis.core.errors import install_error_handlers
 from policy_analysis.core.settings import AppSettings, load_settings, load_settings_snapshot
+from policy_analysis.interpretation.routes import router as interpretation_router
+from policy_analysis.interpretation.service import InterpretationService
 from policy_analysis.policies.routes import router as policies_router
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.settings.routes import router as settings_router
@@ -99,14 +101,31 @@ def create_app(
                     service.user_sync.sync_if_changed()
                     bootstrap_default_catalog(service.sessions)
                 TaskRepository(service.sessions).recover_interrupted(datetime_now_utc())
-                task_worker = _build_task_worker(service.sessions, snapshot.settings)
-                task_scheduler = TaskScheduler(service.sessions)
+                interpretation_service = InterpretationService(service.sessions, llm=snapshot.settings.llm)
+                app.state.interpretation_service = interpretation_service
+                task_worker = _build_task_worker(
+                    service.sessions,
+                    snapshot.settings,
+                    on_finished=lambda task_id: _auto_interpret_after_crawl(app, task_id),
+                )
+                interpretation = snapshot.settings.interpretation
+                task_scheduler = TaskScheduler(
+                    service.sessions,
+                    interpretation_scan=(
+                        (lambda: _run_interpretation_scan(app)) if interpretation.daily_scan else None
+                    ),
+                    interpretation_scan_hour=(
+                        interpretation.daily_scan_hour if interpretation.daily_scan else None
+                    ),
+                )
                 task_scheduler.set_worker_wakeup(task_worker.submit_next)
                 app.state.task_worker = task_worker
                 app.state.task_scheduler = task_scheduler
                 task_worker.start()
                 task_scheduler.start()
-                analysis_worker = _build_analysis_worker(service.sessions, snapshot.settings)
+                analysis_worker = _build_analysis_worker(
+                    service.sessions, snapshot.settings, interpretation_service
+                )
                 AnalysisRepository(service.sessions).recover_interrupted(datetime_now_utc())
                 app.state.analysis_worker = analysis_worker
                 analysis_worker.start()
@@ -129,6 +148,7 @@ def create_app(
                 app.state.task_worker = None
                 app.state.task_scheduler = None
                 app.state.analysis_worker = None
+                app.state.interpretation_service = None
             if owns_runtime and engine is not None:
                 engine.dispose()
 
@@ -145,6 +165,7 @@ def create_app(
     app.state.task_worker = None
     app.state.task_scheduler = None
     app.state.analysis_worker = None
+    app.state.interpretation_service = None
     app.state.project_root = resolved_project_root
     app.state.frontend_dist = resolved_frontend_dist
     install_error_handlers(app)
@@ -155,6 +176,7 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(tasks_router)
     app.include_router(analysis_router)
+    app.include_router(interpretation_router)
     app.include_router(system_router)
     app.include_router(health_router)
     app.include_router(automation_router)
@@ -165,17 +187,50 @@ def create_app(
     return app
 
 
+def _auto_interpret_after_crawl(app: FastAPI, crawl_task_id: int) -> list[int]:
+    """Queue interpretations for the Politburo meetings this crawl task stored."""
+    settings = app.state.settings
+    service = getattr(app.state, "interpretation_service", None)
+    if settings is None or service is None or not settings.interpretation.auto_on_collection:
+        return []
+    task_ids = service.enqueue_for_task(crawl_task_id, limit=settings.interpretation.max_per_run)
+    _wake_analysis_worker(app)
+    return task_ids
+
+
+def _run_interpretation_scan(app: FastAPI) -> int:
+    settings = app.state.settings
+    service = getattr(app.state, "interpretation_service", None)
+    if settings is None or service is None:
+        return 0
+    task_ids = service.scan_and_enqueue(limit=settings.interpretation.daily_scan_limit)
+    _wake_analysis_worker(app)
+    return len(task_ids)
+
+
+def _wake_analysis_worker(app: FastAPI) -> None:
+    worker = getattr(app.state, "analysis_worker", None)
+    if worker is not None and worker.can_run_tasks:
+        worker.submit_next()
+
+
 def datetime_now_utc():
     from datetime import UTC, datetime
 
     return datetime.now(UTC)
 
 
-def _build_task_worker(sessions, settings: AppSettings) -> TaskWorker:
+def _build_task_worker(
+    sessions,
+    settings: AppSettings,
+    *,
+    on_finished: Callable[[int], object] | None = None,
+) -> TaskWorker:
     if not settings.webfetch.base_url.strip() or not settings.webfetch.api_key.get_secret_value().strip():
         return TaskWorker(
             sessions,
             max_workers=settings.tasks.max_workers,
+            on_finished=on_finished,
         )
 
     def runner_factory():
@@ -198,17 +253,24 @@ def _build_task_worker(sessions, settings: AppSettings) -> TaskWorker:
         sessions,
         runner_factory=runner_factory,
         max_workers=settings.tasks.max_workers,
+        on_finished=on_finished,
     )
 
 
-def _build_analysis_worker(sessions, settings: AppSettings) -> AnalysisWorker:
+def _build_analysis_worker(
+    sessions,
+    settings: AppSettings,
+    interpretation_service: InterpretationService,
+) -> AnalysisWorker:
     analysis = settings.analysis
 
     def runner_factory():
+        service = interpretation_service
         runner = AnalysisRunner(
             sessions,
             min_word_length=analysis.min_word_length,
             top_words_default=analysis.top_words_default,
+            interpretation_runner=service.run,
         )
         return runner.run_claimed
 

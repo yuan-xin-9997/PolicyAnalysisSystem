@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -10,6 +11,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from policy_analysis.sources.models import CollectionRule
 from policy_analysis.tasks.repository import TaskRepository
 
+_logger = logging.getLogger(__name__)
+
+INTERPRETATION_SCAN_JOB_ID = "interpretation-scan"
+
 
 class TaskScheduler:
     def __init__(
@@ -17,15 +22,25 @@ class TaskScheduler:
         sessions: sessionmaker[Session],
         *,
         now: Callable[[], datetime] | None = None,
+        interpretation_scan: Callable[[], object] | None = None,
+        interpretation_scan_hour: int | None = None,
     ) -> None:
         self._sessions = sessions
         self._now = now or (lambda: datetime.now(UTC))
         self._scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
         self._wakeup: Callable[[], None] | None = None
+        # Daily safety net: a crawl task that finished while the analysis worker
+        # was busy, or an archive import, still gets its meetings interpreted.
+        self._interpretation_scan = interpretation_scan
+        self._interpretation_scan_hour = interpretation_scan_hour
 
     @property
     def is_started(self) -> bool:
         return self._scheduler.running
+
+    @property
+    def job_ids(self) -> list[str]:
+        return [job.id for job in self._scheduler.get_jobs()]
 
     def start(self) -> None:
         if not self._scheduler.running:
@@ -69,6 +84,26 @@ class TaskScheduler:
                 max_instances=1,
                 replace_existing=True,
             )
+        if self._interpretation_scan is not None and self._interpretation_scan_hour is not None:
+            self._scheduler.add_job(
+                self.scan_interpretations,
+                CronTrigger(hour=self._interpretation_scan_hour, minute=0),
+                id=INTERPRETATION_SCAN_JOB_ID,
+                coalesce=True,
+                max_instances=1,
+                replace_existing=True,
+            )
+
+    def scan_interpretations(self) -> int:
+        """Run the daily interpretation scan; returns how many tasks were queued."""
+        if self._interpretation_scan is None:
+            return 0
+        try:
+            result = self._interpretation_scan()
+        except Exception:  # noqa: BLE001 - a scheduler job must not die
+            _logger.exception("会议解读定时扫描失败")
+            return 0
+        return result if isinstance(result, int) else 0
 
     def enqueue_rule(self, rule_id: int) -> int | None:
         repository = TaskRepository(self._sessions)

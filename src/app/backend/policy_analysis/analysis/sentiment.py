@@ -115,6 +115,9 @@ SECURITY_KEYWORDS: tuple[str, ...] = (
 SENTIMENT_DEVELOPMENT = "发展"
 SENTIMENT_SECURITY = "安全"
 SENTIMENT_BALANCED = "均衡"
+# Meetings whose communique carries no economic agenda are kept off the axis
+# entirely rather than being scored on unrelated wording.
+SENTIMENT_UNSCORED = "非经济"
 MODEL_NAME = "development-security-word"
 MODEL_VERSION = 3
 MODEL_DESCRIPTION = (
@@ -190,6 +193,18 @@ def analyze_sentiment(
     )
 
 
+def unscored_sentiment() -> SentimentScore:
+    """Placeholder for a document that is out of scope for the axis."""
+    return SentimentScore(
+        score=0.0,
+        label=SENTIMENT_UNSCORED,
+        development_count=0,
+        security_count=0,
+        development_terms=(),
+        security_terms=(),
+    )
+
+
 def _terms(keywords: tuple[str, ...], count_term: Callable[[str], int]) -> tuple[SentimentTerm, ...]:
     items = [SentimentTerm(term=term, count=count) for term in keywords if (count := count_term(term)) > 0]
     items.sort(key=lambda item: (-item.count, item.term))
@@ -202,10 +217,12 @@ __all__ = [
     "SENTIMENT_BALANCED",
     "SENTIMENT_DEVELOPMENT",
     "SENTIMENT_SECURITY",
+    "SENTIMENT_UNSCORED",
     "MODEL_NAME",
     "MODEL_VERSION",
     "MODEL_DESCRIPTION",
     "SentimentScore",
     "SentimentTerm",
     "analyze_sentiment",
+    "unscored_sentiment",
 ]

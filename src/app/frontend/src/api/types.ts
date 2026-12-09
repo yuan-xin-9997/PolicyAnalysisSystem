@@ -284,6 +284,15 @@ export interface SentimentCategory {
   keyword_config_version: number
 }
 
+export interface SentimentModelInfo {
+  name: string
+  version: number
+  score_min: number
+  score_max: number
+  threshold: number
+  description: string
+}
+
 export interface SentimentTerm {
   term: string
   count: number
@@ -300,6 +309,46 @@ export interface PolicySentimentPoint {
   security_count: number
   development_terms: SentimentTerm[]
   security_terms: SentimentTerm[]
+  agenda_kind: 'economic' | 'non_economic' | 'unspecified'
+  agenda_label: string
+  scored: boolean
+}
+
+export interface SentimentDeltaTerm {
+  term: string
+  topic: string
+  baseline_count: number
+  consecutive_before: number
+}
+
+export interface SentimentFirstUseTerm {
+  term: string
+  topic: string
+  count: number
+}
+
+export interface SentimentDeltaPoint {
+  policy_id: number
+  title: string
+  occurred_on: string
+  score: number
+  label: string
+  baseline_policy_id: number | null
+  baseline_occurred_on: string | null
+  baseline_score: number | null
+  delta: number | null
+  development_delta: number | null
+  security_delta: number | null
+  disappeared: SentimentDeltaTerm[]
+  first_use: SentimentFirstUseTerm[]
+}
+
+export interface SentimentDeltaResult {
+  category: SentimentCategory | null
+  comparison: 'year_over_year' | 'previous'
+  model: SentimentModelInfo
+  excluded: number
+  items: SentimentDeltaPoint[]
 }
 
 export interface SentimentKeywordDefaults {
@@ -411,4 +460,229 @@ export interface PolicyComparisonReport {
   common_keywords: string[]
   policies: ComparisonPolicyItem[]
   pair_differences: PolicyPairDifference[]
+}
+
+export interface PolitburoMeetingOption {
+  policy_id: number
+  title: string
+  occurred_on: string
+  meeting_type: string
+  agenda_kind: string
+  han_chars: number
+  canonical_url: string
+  interpreted: boolean
+  llm_status: 'disabled' | 'succeeded' | 'failed' | null
+  upgradeable: boolean
+}
+
+export interface PolitburoMeetingOptionList {
+  items: PolitburoMeetingOption[]
+}
+
+export interface CommuniqueChange {
+  change_id: string
+  kind: 'add' | 'delete' | 'rewrite' | 'reorder' | 'punctuation'
+  role: string
+  role_label: string
+  paragraph_index: number
+  before: string
+  after: string
+  before_context: string
+  after_context: string
+  similarity: number
+  scope: 'fragment' | 'clause' | 'structure'
+}
+
+export interface CommuniqueTermRow {
+  term: string
+  current: number
+  baseline: number
+  delta: number
+  meetings_in_history: number
+}
+
+export interface CommuniqueTopicRow {
+  key: string
+  name: string
+  current: number
+  baseline: number
+  delta: number
+  terms: CommuniqueTermRow[]
+}
+
+export interface FirstUseTerm {
+  term: string
+  topic: string
+  current: number
+}
+
+export interface DisappearedTerm {
+  term: string
+  topic: string
+  baseline: number
+  consecutive_before: number
+}
+
+export interface DiffConfounder {
+  key: string
+  detail: string
+}
+
+export interface MeetingRef {
+  policy_id: number
+  title: string
+  canonical_url: string
+  occurred_on: string
+  meeting_type: string
+  agenda_kind: string
+  han_chars: number
+}
+
+export interface BaselineSelectionSummary {
+  year_over_year: MeetingRef | null
+  same_slot_previous: MeetingRef | null
+  immediately_previous: MeetingRef | null
+  primary: string
+  history_size: number
+}
+
+export interface MeetingDiff {
+  lexicon_version: number
+  confounders: DiffConfounder[]
+  meeting: MeetingRef
+  meeting_type_label: string
+  agenda_label: string
+  baseline: MeetingRef | null
+  baseline_selection: BaselineSelectionSummary
+  structure: {
+    current_han: number
+    baseline_han: number
+    paragraphs: Array<{
+      index: number
+      role: string
+      role_label: string
+      han_chars: number
+      role_total_han_chars: number | null
+      role_baseline_han_chars: number | null
+      role_delta: number | null
+    }>
+    roles_current: string[]
+    roles_baseline: string[]
+  }
+  changes: CommuniqueChange[]
+  term_matrix: { topics: CommuniqueTopicRow[]; vocabulary: number; history_meetings: number }
+  first_use: FirstUseTerm[]
+  disappeared: DisappearedTerm[]
+  stats: {
+    add: number
+    delete: number
+    rewrite: number
+    punctuation: number
+    reorder: number
+    frequency: number
+    total_changes: number
+    returned_changes: number
+  }
+}
+
+export interface GuardReport {
+  ok: boolean
+  verified_quotes: number
+  rejected_quotes: Array<{ path: string; quote: string }>
+  tone_flags: Array<{ path: string; terms: string[]; action: string }>
+  over_interpretation: Array<{ change_id: string; reason: string; translations: number }>
+  rejected_predictions: Array<{ index: number; claim: string; reason: string }>
+  violations: string[]
+  confidence_counts: Record<string, number>
+  repairs: number
+  thresholds?: Record<string, number>
+}
+
+export interface NarrativeSection {
+  key: string
+  title: string
+  text: string
+  color: 'fact' | 'inference' | 'prediction'
+  confidence: 'low' | 'medium' | 'high'
+  quote?: string
+  quote_source?: string
+}
+
+export interface NarrativeTranslation {
+  hypothesis: string
+  basis: 'policy' | 'rhetoric' | 'agenda' | 'convention'
+  confidence: 'low' | 'medium' | 'high'
+}
+
+export interface NarrativeReading {
+  change_id: string
+  translation?: string
+  translations: NarrativeTranslation[]
+  risk?: 'low' | 'medium' | 'high'
+}
+
+export interface NarrativeInstitutional {
+  text: string
+  winners?: string
+  losers?: string
+  color: 'fact' | 'inference' | 'prediction'
+  confidence: 'low' | 'medium' | 'high'
+  quote?: string
+}
+
+export interface Narrative {
+  headline: string
+  one_liner: string
+  sections: NarrativeSection[]
+  readings: NarrativeReading[]
+  institutional: NarrativeInstitutional[]
+  predictions: Array<{
+    claim: string
+    verify_indicator: string
+    verify_by: string
+    falsified_if: string
+    confidence: string
+  }>
+  caveats: string[]
+  guard?: GuardReport
+}
+
+export interface PredictionItem {
+  id: number
+  interpretation_id: number
+  claim: string
+  confidence: 'low' | 'medium' | 'high'
+  verify_indicator: string
+  verify_by: string
+  falsified_if: string
+  outcome: 'hit' | 'miss' | 'unclear' | null
+  reviewed_at: string | null
+  reviewed_by: number | null
+  review_note: string | null
+  overdue: boolean
+}
+
+export interface InterpretationDetail {
+  interpretation_id: number
+  task_id: number
+  policy_id: number
+  baseline_policy_id: number | null
+  meeting_type: string
+  agenda_kind: string
+  lexicon_version: number
+  llm_status: 'disabled' | 'succeeded' | 'failed'
+  llm_model: string | null
+  created_at: string
+  diff: MeetingDiff
+  narrative: Narrative | null
+  guard: GuardReport
+  predictions: PredictionItem[]
+}
+
+export interface PredictionStats {
+  total: number
+  reviewed: number
+  pending: number
+  overdue: number
+  by_confidence: Record<string, { hit: number; miss: number; unclear: number; total: number; hit_rate: number | null }>
 }
