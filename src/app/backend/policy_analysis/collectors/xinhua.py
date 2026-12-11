@@ -83,7 +83,7 @@ _PEOPLE_BREADCRUMB_MARKER = re.compile(r"中国共产党新闻网\s*>>\s*[^\s]+"
 _CN12371_NAV_PREFIX = re.compile(r"^\s*共产党员网首页")
 # 共产党员网正文容器内的“延伸阅读 / 下载说明”侧栏块，出现在会议通稿末尾，
 # 属于页面装饰而非正文；按整行匹配，避免误切正文里出现的同名词句。
-_CN12371_TAIL_BLOCK = re.compile(r"(?:^|\n)\s*(?:延伸阅读|下载说明)\s*(?=\n|$)")
+_CN12371_TAIL_BLOCK = re.compile(r"(?:^|\n)\s*(?:延伸阅读|相关阅读|推荐阅读|下载说明)\s*[：:]?\s*(?=\n|$)")
 _CN12371_NAV_LIMIT = 2000
 # Common article-body containers used by the supported official sites. Xinhua
 # uses ``#detail``; People.com.cn uses ``.show_text``/``#rm_txt_zw``. Matching

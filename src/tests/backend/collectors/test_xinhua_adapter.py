@@ -942,3 +942,18 @@ def test_clean_cuts_cn12371_extended_reading_tail_block() -> None:
     )
 
     assert _clean_content(content) == "中央经济工作会议12月12日在北京举行。会议认为，今年经济运行总体平稳。"
+
+
+def test_clean_cuts_cn12371_related_reading_tail_with_fullwidth_colon() -> None:
+    content = (
+        "中央经济工作会议12月13日在北京闭幕。会议提出了明年经济工作的主要任务。\n"
+        "中共中央政治局委员、中央书记处书记等出席会议。\n"
+        "延伸阅读：\n"
+        "保持政策定力 打开改革新局——中央经济工作会议精神解读\n"
+        "中国保持财政“定力”巩固企稳成果"
+    )
+
+    assert _clean_content(content) == (
+        "中央经济工作会议12月13日在北京闭幕。会议提出了明年经济工作的主要任务。\n"
+        "中共中央政治局委员、中央书记处书记等出席会议。"
+    )
