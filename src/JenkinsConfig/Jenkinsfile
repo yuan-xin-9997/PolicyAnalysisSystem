@@ -118,6 +118,22 @@ pipeline {
                     if [ ! -f "${DEPLOY_DIR}/src/config/app.json" ]; then
                         cp "${WORKSPACE}/src/config/app.json" "${DEPLOY_DIR}/src/config/app.json"
                     fi
+
+                    # Stamp the release so /api/v1/system/info can report it even
+                    # though the deployed tree has no .git. Other keys already in
+                    # service.env (WebFetch, AI 接入) are preserved.
+                    BUILD_STAMP="${DEPLOY_DIR}/service.env"
+                    if [ ! -f "${BUILD_STAMP}" ]; then : > "${BUILD_STAMP}"; fi
+                    chmod 600 "${BUILD_STAMP}"
+                    STAMP_TMP="$(mktemp)"
+                    grep -v -E '^POLICY_ANALYSIS_(VERSION|COMMIT_SHA)=' "${BUILD_STAMP}" > "${STAMP_TMP}" || true
+                    {
+                        printf 'POLICY_ANALYSIS_VERSION=v0.%s\n' "$(git -C "${WORKSPACE}" rev-list --count HEAD)"
+                        printf 'POLICY_ANALYSIS_COMMIT_SHA=%s\n' "$(git -C "${WORKSPACE}" rev-parse --short=7 HEAD)"
+                    } >> "${STAMP_TMP}"
+                    cat "${STAMP_TMP}" > "${BUILD_STAMP}"
+                    rm -f "${STAMP_TMP}"
+
                     "${WORKSPACE}/.venv/bin/python" "${WORKSPACE}/scripts/initialize_admin.py" --root "${DEPLOY_DIR}"
                 '''
             }
