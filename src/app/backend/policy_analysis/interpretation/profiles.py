@@ -36,6 +36,10 @@ SERIES_LABELS = {
 # A CEWC category can also collect photo captions and short briefs published the
 # same day; they are not communiques and must not become interpretation baselines.
 MIN_CEWC_COMMUNIQUE_HAN = 600
+# Coverage pieces published alongside the communique ("与会同志谈…", "侧记") are
+# filed under the same category and are long enough to pass the length filter,
+# but they are reporting about the meeting rather than the meeting record.
+CEWC_SECONDARY_TITLE_MARKERS = ("与会同志", "侧记", "述评", "评论", "专访", "反响", "热议", "学习贯彻")
 REGULAR_MONTHS = (4, 7, 12)
 
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
@@ -214,6 +218,12 @@ def category_series(code: str | None, name: str | None) -> str | None:
     return None
 
 
+def _is_cewc_communique(meeting: MeetingRecord) -> bool:
+    if meeting.han_chars < MIN_CEWC_COMMUNIQUE_HAN:
+        return False
+    return not any(marker in meeting.title for marker in CEWC_SECONDARY_TITLE_MARKERS)
+
+
 def load_interpretable_meetings(session: Session) -> list[MeetingRecord]:
     rows = session.execute(
         select(Policy, PolicyCategory)
@@ -243,9 +253,9 @@ def load_interpretable_meetings(session: Session) -> list[MeetingRecord]:
             content_text=policy.content_text,
             series=series,
         )
-        if series == CEWC_SERIES and meeting.han_chars < MIN_CEWC_COMMUNIQUE_HAN:
-            # Same-day photo captions and short briefs are collected into the
-            # CEWC category but carry no policy text to diff.
+        if series == CEWC_SERIES and not _is_cewc_communique(meeting):
+            # Same-day photo captions, short briefs and coverage pieces are
+            # collected into the CEWC category but are not the meeting record.
             continue
         meetings.append(meeting)
     return meetings

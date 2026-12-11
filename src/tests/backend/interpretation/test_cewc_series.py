@@ -84,6 +84,10 @@ CEWC_2026 = _communique(
     CEWC_CORE.replace("纵深推进全国统一大市场建设", "纵深推进全国统一大市场建设，深入整治内卷式竞争"),
 )
 CEWC_BRIEF = "12月10日，中央经济工作会议在北京举行。习近平出席会议并发表重要讲话。新华社记者 摄"
+CEWC_COVERAGE = (
+    "坚定信心凝聚共识 推动经济持续向新向优向好发展——与会同志谈贯彻落实中央经济工作会议精神\n"
+    + CEWC_2026.split("\n", 1)[1]
+)
 
 
 @pytest.fixture
@@ -111,6 +115,13 @@ def cewc_policies(database_sessions: sessionmaker[Session]) -> dict[str, int]:
             ("cewc_2025", cewc_category.id, "2025-12-11", CEWC_2025, "中央经济工作会议 2025"),
             ("cewc_2026", cewc_category.id, "2026-12-10", CEWC_2026, "中央经济工作会议 2026"),
             ("cewc_brief", cewc_category.id, "2026-12-10", CEWC_BRIEF, "中央经济工作会议 图片稿"),
+            (
+                "cewc_coverage",
+                cewc_category.id,
+                "2026-12-11",
+                CEWC_COVERAGE,
+                "坚定信心凝聚共识 推动经济持续向新向优向好发展——与会同志谈贯彻落实中央经济工作会议精神",
+            ),
         ]
         for index, (key, category_id, day, text, title) in enumerate(rows, start=1):
             published_at = datetime.fromisoformat(f"{day}T06:00:00+00:00").astimezone(UTC)
@@ -144,8 +155,10 @@ def test_cewc_meetings_load_as_their_own_series(
     assert by_id[cewc_policies["cewc_2025"]].series == CEWC_SERIES
     assert by_id[cewc_policies["cewc_2026"]].series == CEWC_SERIES
     assert by_id[cewc_policies["politburo_2025"]].series == POLITBURO_SERIES
-    # The same-day photo caption is not a communique and stays out of the module.
+    # The same-day photo caption and the coverage piece are not the meeting
+    # record, so they stay out of the module and out of the baseline pool.
     assert cewc_policies["cewc_brief"] not in by_id
+    assert cewc_policies["cewc_coverage"] not in by_id
 
 
 def test_cewc_baseline_is_last_year_cewc_not_politburo(
