@@ -158,7 +158,7 @@ def test_interpretation_rejects_non_politburo_policy(
         headers=csrf(admin_client),
     )
     assert response.status_code == 404
-    assert response.json()["error"]["code"] == "POLICY_NOT_POLITBURO_MEETING"
+    assert response.json()["error"]["code"] == "POLICY_NOT_INTERPRETABLE_MEETING"
 
 
 def test_meetings_requires_analysis_page(client: TestClient) -> None:

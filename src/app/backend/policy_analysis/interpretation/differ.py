@@ -25,6 +25,7 @@ from policy_analysis.analysis.vocabulary import (
     term_lifecycle,
 )
 from policy_analysis.interpretation.profiles import (
+    MEETING_TYPE_LABELS,
     ROLE_LABELS,
     MeetingRecord,
     Paragraph,
@@ -366,13 +367,8 @@ def _confounders(
 
 
 def _meeting_type_label(meeting: MeetingRecord) -> str:
-    mapping = {
-        "april": "4 月会议（分析一季度、定调二季度）",
-        "july": "7 月会议（部署下半年）",
-        "december": "12 月会议（定调次年经济工作）",
-        "extra": "临时会议（非 4/7/12 月）",
-    }
-    return mapping[meeting_type(meeting.occurred_on)]
+    kind = meeting_type(meeting.occurred_on, meeting.series)
+    return MEETING_TYPE_LABELS.get(kind, kind)
 
 
 def _paragraph_table(current: list[Paragraph], baseline: list[Paragraph]) -> list[dict[str, Any]]:

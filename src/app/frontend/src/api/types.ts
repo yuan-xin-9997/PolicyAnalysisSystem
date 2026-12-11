@@ -466,6 +466,8 @@ export interface PolitburoMeetingOption {
   policy_id: number
   title: string
   occurred_on: string
+  series: 'politburo' | 'cewc'
+  series_label: string
   meeting_type: string
   agenda_kind: string
   han_chars: number
@@ -533,6 +535,8 @@ export interface MeetingRef {
   title: string
   canonical_url: string
   occurred_on: string
+  series: 'politburo' | 'cewc'
+  series_label: string
   meeting_type: string
   agenda_kind: string
   han_chars: number

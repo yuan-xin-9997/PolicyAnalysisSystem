@@ -6,7 +6,7 @@ import json
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from policy_analysis.analysis.models import POLITBURO_INTERPRETATION_VALUE
@@ -16,6 +16,11 @@ from policy_analysis.interpretation.models import (
     OUTCOME_VALUES,
     InterpretationPrediction,
     MeetingInterpretation,
+)
+from policy_analysis.interpretation.profiles import (
+    CEWC_CATEGORY_CODE,
+    CEWC_CATEGORY_NAME,
+    POLITBURO_CATEGORY_CODE,
 )
 
 
@@ -59,8 +64,8 @@ class InterpretationRepository:
         with self._sessions() as session:
             return set(session.scalars(select(MeetingInterpretation.policy_id)))
 
-    def politburo_policy_ids_for_task(self, task_id: int) -> list[int]:
-        """Politburo meetings that this crawl task actually stored or updated.
+    def interpretable_policy_ids_for_task(self, task_id: int) -> list[int]:
+        """Interpretable meetings (Politburo, CEWC) that this crawl task wrote.
 
         Only rows the crawl wrote are considered: a re-crawl that returns
         ``duplicate`` must not re-trigger an interpretation.
@@ -77,7 +82,11 @@ class InterpretationRepository:
                 .where(
                     CrawlTaskItem.task_id == task_id,
                     CrawlTaskItem.status.in_(("stored", "updated")),
-                    PolicyCategory.code == "politburo_meeting",
+                    or_(
+                        PolicyCategory.code == POLITBURO_CATEGORY_CODE,
+                        PolicyCategory.code == CEWC_CATEGORY_CODE,
+                        PolicyCategory.name == CEWC_CATEGORY_NAME,
+                    ),
                     Policy.merged_into_policy_id.is_(None),
                 )
                 .distinct()

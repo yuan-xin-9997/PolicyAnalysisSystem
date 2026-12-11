@@ -12,8 +12,8 @@ import httpx
 from policy_analysis.interpretation.differ import Lexicon
 from policy_analysis.interpretation.prompts import (
     REPAIR_PROMPT,
-    SYSTEM_PROMPT,
     build_user_prompt,
+    system_prompt,
 )
 
 _logger = logging.getLogger(__name__)
@@ -157,7 +157,7 @@ def interpret(
     max_input_chars: int = 60000,
 ) -> tuple[dict[str, Any], LLMResponse]:
     user_prompt = build_user_prompt(diff, lexicon, max_chars=max_input_chars)
-    raw = client.complete(SYSTEM_PROMPT, user_prompt)
+    raw = client.complete(system_prompt(diff), user_prompt)
     try:
         payload = extract_json(raw)
     except LLMError as error:
@@ -186,7 +186,7 @@ def _repair(
     _logger.warning("大模型输出不合格，尝试修复一次：%s", error)
     body = build_user_prompt(diff, lexicon, max_chars=max_input_chars)
     prompt = REPAIR_PROMPT.format(error=error, body=body)
-    raw = client.complete(SYSTEM_PROMPT, prompt)
+    raw = client.complete(system_prompt(diff), prompt)
     payload = extract_json(raw)
     missing = _missing_keys(payload)
     if missing:

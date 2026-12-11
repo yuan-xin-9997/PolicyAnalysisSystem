@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { ApiError, apiRequest } from '../../api/client'
 import type {
@@ -18,6 +18,13 @@ const auth = useAuthStore()
 const isAdmin = computed(() => auth.user?.role === 'admin')
 
 const meetings = ref<PolitburoMeetingOption[]>([])
+type SeriesFilter = 'all' | 'politburo' | 'cewc'
+const seriesFilter = ref<SeriesFilter>('all')
+const seriesOptions: Array<{ value: SeriesFilter; label: string }> = [
+  { value: 'all', label: '全部会议' },
+  { value: 'politburo', label: '政治局会议' },
+  { value: 'cewc', label: '中央经济工作会议' },
+]
 const selected = ref<number | null>(null)
 const detail = ref<InterpretationDetail | null>(null)
 const stats = ref<PredictionStats | null>(null)
@@ -31,6 +38,12 @@ const notice = ref('')
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let disposed = false
+
+const filteredMeetings = computed(() =>
+  seriesFilter.value === 'all'
+    ? meetings.value
+    : meetings.value.filter((meeting) => meeting.series === seriesFilter.value),
+)
 
 const changeById = computed(() => {
   const map = new Map<string, CommuniqueChange>()
@@ -111,6 +124,14 @@ async function onSelect(): Promise<void> {
   if (selected.value === null) return
   await loadDetail(selected.value)
 }
+
+watch(seriesFilter, async () => {
+  if (selected.value !== null && filteredMeetings.value.some((meeting) => meeting.policy_id === selected.value)) {
+    return
+  }
+  selected.value = filteredMeetings.value.length > 0 ? filteredMeetings.value[0].policy_id : null
+  await onSelect()
+})
 
 async function startInterpretation(): Promise<void> {
   if (selected.value === null) return
@@ -246,7 +267,7 @@ onBeforeUnmount(() => {
         <span class="eyebrow">政策分析</span>
         <h1>会议解读</h1>
         <p>
-          对已采集的政治局会议通稿做逐字差分：先由脚本产出可核对的加减改调序与首次/消失清单，再由大模型在受约束的条件下解读。
+          对已采集的政治局会议与中央经济工作会议通稿做逐字差分：先由脚本产出可核对的加减改调序与首次/消失清单，再由大模型在受约束的条件下解读。两次会议各自只在同一系列内选基线，不会互相串用。
           每条引文都回原文逐字核对，每条判断都必须带验证指标与期限。
         </p>
       </div>
@@ -267,12 +288,24 @@ onBeforeUnmount(() => {
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <p v-else-if="notice" class="notice" aria-live="polite">{{ notice }}</p>
 
+    <div class="series-filter" role="group" aria-label="会议系列">
+      <button
+        v-for="option in seriesOptions"
+        :key="option.value"
+        type="button"
+        :class="{ active: seriesFilter === option.value }"
+        @click="seriesFilter = option.value"
+      >
+        {{ option.label }}
+      </button>
+    </div>
+
     <div class="picker form-card">
       <label class="picker-label">
         选择会议
         <select v-model="selected" :disabled="loadingMeetings" @change="onSelect">
-          <option v-if="meetings.length === 0" :value="null">暂无可解读的政治局会议</option>
-          <option v-for="meeting in meetings" :key="meeting.policy_id" :value="meeting.policy_id">
+          <option v-if="filteredMeetings.length === 0" :value="null">暂无可解读的会议</option>
+          <option v-for="meeting in filteredMeetings" :key="meeting.policy_id" :value="meeting.policy_id">
             {{ meeting.occurred_on }} · {{ meeting.title }}
             {{ meeting.llm_status === null ? '' : meeting.llm_status === 'succeeded' ? '（已解读）' : meeting.llm_status === 'disabled' ? '（仅脚本差分）' : '（模型调用失败）' }}
           </option>
@@ -284,8 +317,8 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="loadingMeetings" class="state-card">正在加载会议列表…</p>
-    <p v-else-if="meetings.length === 0" class="state-card">
-      还没有采集到政治局会议通稿。请先在任务中心运行「中央政治局会议」采集规则。
+    <p v-else-if="filteredMeetings.length === 0" class="state-card">
+      该系列还没有采集到会议通稿。请先在任务中心运行「中央政治局会议」或「中央经济工作会议」采集规则。
     </p>
     <p v-else-if="loadingDetail" class="state-card">正在加载解读结果…</p>
 

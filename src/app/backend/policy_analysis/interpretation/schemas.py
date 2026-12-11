@@ -36,6 +36,8 @@ class MeetingOption(StrictModel):
     policy_id: int
     title: str
     occurred_on: date
+    series: Literal["politburo", "cewc"] = "politburo"
+    series_label: str = "中共中央政治局会议"
     meeting_type: str
     agenda_kind: str
     han_chars: int

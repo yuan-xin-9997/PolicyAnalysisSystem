@@ -23,13 +23,14 @@ from policy_analysis.interpretation.guardrails import (
 from policy_analysis.interpretation.llm import ChatClient, LLMError, interpret
 from policy_analysis.interpretation.models import LLM_DISABLED, LLM_FAILED, LLM_SUCCEEDED
 from policy_analysis.interpretation.profiles import (
+    SERIES_LABELS,
     BaselineSelection,
     MeetingRecord,
     agenda_kind,
     baseline_label,
     find_meeting,
     latest_meeting,
-    load_politburo_meetings,
+    load_interpretable_meetings,
     meeting_type,
     select_baselines,
 )
@@ -59,7 +60,7 @@ class InterpretationService:
     # -- read side ---------------------------------------------------------
     def meeting_options(self) -> list[dict[str, Any]]:
         with self._sessions() as session:
-            meetings = load_politburo_meetings(session)
+            meetings = load_interpretable_meetings(session)
         statuses = self.repository.latest_llm_status_by_policy()
         options: list[dict[str, Any]] = []
         for meeting in reversed(meetings):
@@ -69,7 +70,9 @@ class InterpretationService:
                     "policy_id": meeting.policy_id,
                     "title": meeting.title,
                     "occurred_on": meeting.occurred_on,
-                    "meeting_type": meeting_type(meeting.occurred_on),
+                    "series": meeting.series,
+                    "series_label": SERIES_LABELS.get(meeting.series, SERIES_LABELS["politburo"]),
+                    "meeting_type": meeting_type(meeting.occurred_on, meeting.series),
                     "agenda_kind": agenda_kind(meeting.title, meeting.content_text),
                     "han_chars": meeting.han_chars,
                     "canonical_url": meeting.canonical_url,
@@ -84,22 +87,25 @@ class InterpretationService:
 
     def latest_task_id(self) -> int | None:
         with self._sessions() as session:
-            meetings = load_politburo_meetings(session)
+            meetings = load_interpretable_meetings(session)
         latest = latest_meeting(meetings)
         return None if latest is None else latest.policy_id
 
     # -- write side --------------------------------------------------------
     def create_task(self, policy_id: int, *, requested_by: int | None) -> int:
         with self._sessions() as session:
-            meetings = load_politburo_meetings(session)
+            meetings = load_interpretable_meetings(session)
             meeting = find_meeting(meetings, policy_id)
         if meeting is None:
-            raise AnalysisRepositoryError("POLICY_NOT_POLITBURO_MEETING", "该政策不是政治局会议通稿。")
+            raise AnalysisRepositoryError(
+                "POLICY_NOT_INTERPRETABLE_MEETING",
+                "该政策不是可解读的会议通稿（政治局会议或中央经济工作会议）。",
+            )
         return self.repository.create_task(policy_id, requested_by=requested_by, now=self._now())
 
     def enqueue_for_task(self, task_id: int, *, limit: int) -> list[int]:
-        """Queue interpretations for Politburo meetings that one crawl task wrote."""
-        candidates = self.repository.politburo_policy_ids_for_task(task_id)
+        """Queue interpretations for meetings that one crawl task wrote."""
+        candidates = self.repository.interpretable_policy_ids_for_task(task_id)
         return self.enqueue(candidates, limit=limit)
 
     def scan_and_enqueue(self, *, limit: int, requested_by: int | None = None) -> list[int]:
@@ -139,7 +145,7 @@ class InterpretationService:
         which is how the backlog catches up after the model is switched on.
         """
         with self._sessions() as session:
-            meetings = load_politburo_meetings(session)
+            meetings = load_interpretable_meetings(session)
         statuses = self.repository.latest_llm_status_by_policy()
         queueable = self._queueable_statuses()
         pending: list[int] = []
@@ -229,10 +235,13 @@ class InterpretationService:
 
     def _interpret(self, policy_id: int) -> dict[str, Any]:
         with self._sessions() as session:
-            meetings = load_politburo_meetings(session)
+            meetings = load_interpretable_meetings(session)
         current = find_meeting(meetings, policy_id)
         if current is None:
-            raise AnalysisRepositoryError("POLICY_NOT_POLITBURO_MEETING", "该政策不是政治局会议通稿。")
+            raise AnalysisRepositoryError(
+                "POLICY_NOT_INTERPRETABLE_MEETING",
+                "该政策不是可解读的会议通稿（政治局会议或中央经济工作会议）。",
+            )
         selection = select_baselines(meetings, current)
         baseline = selection.primary()
         lexicon = load_lexicon()
@@ -288,7 +297,7 @@ class InterpretationService:
             "llm_status": status,
             "llm_model": model,
             "baseline_policy_id": None if baseline is None else baseline.policy_id,
-            "meeting_type": meeting_type(current.occurred_on),
+            "meeting_type": meeting_type(current.occurred_on, current.series),
             "agenda_kind": agenda_kind(current.title, current.content_text),
             "lexicon_version": lexicon.version,
             "error": error,
@@ -321,7 +330,7 @@ def _selection_summary(selection: BaselineSelection) -> dict[str, Any]:
             "policy_id": meeting.policy_id,
             "title": meeting.title,
             "occurred_on": meeting.occurred_on.isoformat(),
-            "meeting_type": meeting_type(meeting.occurred_on),
+            "meeting_type": meeting_type(meeting.occurred_on, meeting.series),
         }
 
     return {

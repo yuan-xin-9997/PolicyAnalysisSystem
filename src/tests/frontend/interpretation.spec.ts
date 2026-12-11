@@ -14,6 +14,8 @@ const meeting = {
   policy_id: 12,
   title: '中共中央政治局召开会议 分析研究2027年经济工作',
   occurred_on: '2026-12-07',
+  series: 'politburo',
+  series_label: '中共中央政治局会议',
   meeting_type: 'december',
   agenda_kind: 'economic+discipline',
   han_chars: 969,
@@ -24,6 +26,21 @@ const meeting = {
 }
 
 const interpretedMeeting = { ...meeting, interpreted: true, llm_status: 'disabled', upgradeable: true }
+
+const cewcMeeting = {
+  policy_id: 88,
+  title: '中央经济工作会议在北京举行 习近平发表重要讲话',
+  occurred_on: '2026-12-10',
+  series: 'cewc',
+  series_label: '中央经济工作会议',
+  meeting_type: 'annual',
+  agenda_kind: 'economic',
+  han_chars: 4120,
+  canonical_url: 'https://www.news.cn/politics/cewc.htm',
+  interpreted: false,
+  llm_status: null,
+  upgradeable: false,
+}
 
 const detail = {
   interpretation_id: 3,
@@ -46,6 +63,8 @@ const detail = {
       title: meeting.title,
       canonical_url: meeting.canonical_url,
       occurred_on: '2026-12-07',
+      series: 'politburo',
+      series_label: '中共中央政治局会议',
       meeting_type: 'december',
       agenda_kind: 'economic+discipline',
       han_chars: 969,
@@ -57,6 +76,8 @@ const detail = {
       title: '去年十二月会议',
       canonical_url: 'https://www.news.cn/b.htm',
       occurred_on: '2025-12-08',
+      series: 'politburo',
+      series_label: '中共中央政治局会议',
       meeting_type: 'december',
       agenda_kind: 'economic',
       han_chars: 1014,
@@ -216,13 +237,19 @@ const detail = {
 
 const stats = { total: 1, reviewed: 0, pending: 1, overdue: 0, by_confidence: {} }
 
-function mockFetch(options: { interpreted: boolean; llmStatus?: 'disabled' | 'succeeded' | 'failed' }) {
+function mockFetch(options: {
+  interpreted: boolean
+  llmStatus?: 'disabled' | 'succeeded' | 'failed'
+  meetings?: unknown[]
+}) {
   let posted = false
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = (init?.method || 'GET').toUpperCase()
     if (url.includes('/analysis/politburo/meetings')) {
-      return jsonResponse({ items: [options.interpreted ? interpretedMeeting : meeting] })
+      return jsonResponse({
+        items: options.meetings ?? [options.interpreted ? interpretedMeeting : meeting],
+      })
     }
     if (url.includes('/predictions/stats')) return jsonResponse(stats)
     if (method === 'POST' && url.includes('/analysis/politburo/interpretations')) {
@@ -313,6 +340,20 @@ describe('会议解读页', () => {
     expect(await screen.findByText(/有 1 场目前只有脚本差分结果/)).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /仅脚本差分/ })).toBeInTheDocument()
     expect(await screen.findByText('仅脚本差分 · 未使用大模型')).toBeInTheDocument()
+  })
+
+  it('可按会议系列筛选，中央经济工作会议单独成组', async () => {
+    vi.stubGlobal('fetch', mockFetch({ interpreted: false, meetings: [meeting, cewcMeeting] }))
+    await renderView()
+
+    const select = (await screen.findByLabelText('选择会议', { exact: false })) as HTMLSelectElement
+    await waitFor(() => expect(select.options.length).toBe(2))
+
+    await fireEvent.click(screen.getByRole('button', { name: '中央经济工作会议' }))
+
+    await waitFor(() => expect(select.options.length).toBe(1))
+    expect(select.options[0].text).toContain('中央经济工作会议在北京举行')
+    expect(select.options[0].text).not.toContain('中共中央政治局')
   })
 
   it('点击解读会创建任务并在完成后刷新结果', async () => {

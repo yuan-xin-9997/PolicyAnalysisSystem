@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from policy_analysis.policies.models import Policy
@@ -20,6 +20,22 @@ from policy_analysis.sources.models import PolicyCategory
 
 BEIJING = ZoneInfo("Asia/Shanghai")
 POLITBURO_CATEGORY_CODE = "politburo_meeting"
+
+# Two meeting series are interpreted today. They are kept apart on purpose: a
+# December Politburo meeting and the Central Economic Work Conference both fall in
+# December, so mixing them would anchor the CEWC diff on a Politburo communique
+# and read an agenda difference as a policy turn.
+POLITBURO_SERIES = "politburo"
+CEWC_SERIES = "cewc"
+CEWC_CATEGORY_CODE = "central_economic_work_conference"
+CEWC_CATEGORY_NAME = "中央经济工作会议"
+SERIES_LABELS = {
+    POLITBURO_SERIES: "中共中央政治局会议",
+    CEWC_SERIES: "中央经济工作会议",
+}
+# A CEWC category can also collect photo captions and short briefs published the
+# same day; they are not communiques and must not become interpretation baselines.
+MIN_CEWC_COMMUNIQUE_HAN = 600
 REGULAR_MONTHS = (4, 7, 12)
 
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
@@ -63,6 +79,7 @@ MEETING_TYPE_LABELS = {
     "july": "7 月会议（部署下半年）",
     "december": "12 月会议（定调次年经济工作）",
     "extra": "临时会议（非 4/7/12 月）",
+    "annual": "中央经济工作会议（年度定调次年经济工作）",
 }
 
 
@@ -74,6 +91,7 @@ class MeetingRecord:
     occurred_on: date
     published_at: datetime
     content_text: str
+    series: str = POLITBURO_SERIES
 
     @property
     def han_chars(self) -> int:
@@ -142,7 +160,9 @@ def paragraphs(text: str) -> list[Paragraph]:
     return result
 
 
-def meeting_type(day: date) -> str:
+def meeting_type(day: date, series: str = POLITBURO_SERIES) -> str:
+    if series == CEWC_SERIES:
+        return "annual"
     if day.month == 4:
         return "april"
     if day.month == 7:
@@ -181,30 +201,58 @@ def agenda_label(kind: str) -> str:
     return "＋".join(names.get(part, part) for part in kind.split("+"))
 
 
-def load_politburo_meetings(session: Session) -> list[MeetingRecord]:
+def category_series(code: str | None, name: str | None) -> str | None:
+    """Map a policy category onto an interpretation series.
+
+    The CEWC category is created from the task form, so its code is generated
+    (``custom_<hash>``) rather than seeded; the name is the stable identifier.
+    """
+    if code == POLITBURO_CATEGORY_CODE:
+        return POLITBURO_SERIES
+    if code == CEWC_CATEGORY_CODE or name == CEWC_CATEGORY_NAME:
+        return CEWC_SERIES
+    return None
+
+
+def load_interpretable_meetings(session: Session) -> list[MeetingRecord]:
     rows = session.execute(
-        select(Policy)
+        select(Policy, PolicyCategory)
         .join(PolicyCategory, PolicyCategory.id == Policy.category_id)
         .where(
-            PolicyCategory.code == POLITBURO_CATEGORY_CODE,
+            or_(
+                PolicyCategory.code == POLITBURO_CATEGORY_CODE,
+                PolicyCategory.code == CEWC_CATEGORY_CODE,
+                PolicyCategory.name == CEWC_CATEGORY_NAME,
+            ),
             Policy.merged_into_policy_id.is_(None),
         )
         .order_by(Policy.occurred_on, Policy.published_at)
-    ).scalars()
+    ).all()
     meetings: list[MeetingRecord] = []
-    for policy in rows:
+    for policy, category in rows:
+        series = category_series(category.code, category.name)
+        if series is None:
+            continue
         day = policy.occurred_on or policy.published_at.astimezone(BEIJING).date()
-        meetings.append(
-            MeetingRecord(
-                policy_id=policy.id,
-                title=policy.title,
-                canonical_url=policy.canonical_url,
-                occurred_on=day,
-                published_at=policy.published_at,
-                content_text=policy.content_text,
-            )
+        meeting = MeetingRecord(
+            policy_id=policy.id,
+            title=policy.title,
+            canonical_url=policy.canonical_url,
+            occurred_on=day,
+            published_at=policy.published_at,
+            content_text=policy.content_text,
+            series=series,
         )
+        if series == CEWC_SERIES and meeting.han_chars < MIN_CEWC_COMMUNIQUE_HAN:
+            # Same-day photo captions and short briefs are collected into the
+            # CEWC category but carry no policy text to diff.
+            continue
+        meetings.append(meeting)
     return meetings
+
+
+def load_politburo_meetings(session: Session) -> list[MeetingRecord]:
+    return [meeting for meeting in load_interpretable_meetings(session) if meeting.series == POLITBURO_SERIES]
 
 
 def find_meeting(meetings: list[MeetingRecord], policy_id: int) -> MeetingRecord | None:
@@ -234,25 +282,36 @@ class BaselineSelection:
 def select_baselines(
     meetings: list[MeetingRecord], current: MeetingRecord, *, history_limit: int = 60
 ) -> BaselineSelection:
+    """Pick baselines from the current meeting's own series.
+
+    A CEWC diff must never be anchored on a December Politburo communique: the two
+    are different institutions with different agendas, so every historical
+    comparison stays inside one series.
+    """
     earlier = [
         meeting
         for meeting in meetings
         if meeting.policy_id != current.policy_id
+        and meeting.series == current.series
         and (meeting.occurred_on, meeting.published_at) < (current.occurred_on, current.published_at)
     ]
-    slot = meeting_type(current.occurred_on)
+    slot = meeting_type(current.occurred_on, current.series)
 
     year_over_year = next(
         (
             meeting
             for meeting in reversed(earlier)
             if meeting.occurred_on.year == current.occurred_on.year - 1
-            and meeting_type(meeting.occurred_on) == slot
+            and meeting_type(meeting.occurred_on, meeting.series) == slot
         ),
         None,
     )
     same_slot = next(
-        (meeting for meeting in reversed(earlier) if meeting_type(meeting.occurred_on) == slot),
+        (
+            meeting
+            for meeting in reversed(earlier)
+            if meeting_type(meeting.occurred_on, meeting.series) == slot
+        ),
         None,
     )
     immediately_previous = earlier[-1] if earlier else None
@@ -271,7 +330,9 @@ def meeting_summary(meeting: MeetingRecord) -> dict[str, object]:
         "title": meeting.title,
         "canonical_url": meeting.canonical_url,
         "occurred_on": meeting.occurred_on.isoformat(),
-        "meeting_type": meeting_type(meeting.occurred_on),
+        "series": meeting.series,
+        "series_label": SERIES_LABELS.get(meeting.series, SERIES_LABELS[POLITBURO_SERIES]),
+        "meeting_type": meeting_type(meeting.occurred_on, meeting.series),
         "agenda_kind": agenda_kind(meeting.title, meeting.content_text),
         "han_chars": meeting.han_chars,
     }

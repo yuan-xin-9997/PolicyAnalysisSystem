@@ -1,4 +1,4 @@
-"""Politburo meeting interpretation API."""
+"""Meeting interpretation API (Politburo, Central Economic Work Conference)."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def create_interpretation(
     try:
         task_id = service.create_task(body.policy_id, requested_by=user.id)
     except AnalysisRepositoryError as error:
-        status = 404 if error.code in {"POLICY_NOT_FOUND", "POLICY_NOT_POLITBURO_MEETING"} else 400
+        status = 404 if error.code in {"POLICY_NOT_FOUND", "POLICY_NOT_INTERPRETABLE_MEETING"} else 400
         raise APIError(status_code=status, code=error.code, message=str(error)) from None
     _submit(request)
     return CreateInterpretationResponse(task_id=task_id, status="pending")

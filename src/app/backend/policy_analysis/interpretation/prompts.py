@@ -13,7 +13,9 @@ from typing import Any
 
 from policy_analysis.interpretation.differ import Lexicon
 
-SYSTEM_PROMPT = """你是一名政策文本分析助手，任务是对「中共中央政治局会议」通稿做结构化解读。
+DEFAULT_MEETING_LABEL = "中共中央政治局会议"
+
+SYSTEM_PROMPT_TEMPLATE = """你是一名政策文本分析助手，任务是对「{meeting_label}」通稿做结构化解读。
 
 你可以读到的只有系统提供的确定性差分数据（原句、字数、词频、首次出现、消失词）。你的工作是解释这些变化，而不是复述或补充事实。
 
@@ -27,6 +29,20 @@ SYSTEM_PROMPT = """你是一名政策文本分析助手，任务是对「中共�
 6. 只输出 JSON，不要输出 Markdown 代码块、解释文字或前后缀。
 
 已知样本偏差（务必写进 caveats）：单份通稿也可能因为篇幅、议程合并、重复表述被合并而删掉某些词，删词不等于政策转向。"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_TEMPLATE.replace("{meeting_label}", DEFAULT_MEETING_LABEL)
+
+
+def meeting_label(diff: dict[str, Any]) -> str:
+    """Which meeting series this diff belongs to (Politburo / CEWC)."""
+    meeting = diff.get("meeting") or {}
+    label = meeting.get("series_label")
+    return label if isinstance(label, str) and label else DEFAULT_MEETING_LABEL
+
+
+def system_prompt(diff: dict[str, Any]) -> str:
+    return SYSTEM_PROMPT_TEMPLATE.replace("{meeting_label}", meeting_label(diff))
+
 
 OUTPUT_SCHEMA = """{
   "headline": "对本次会议的一句话定性，不得超过 40 字",
@@ -81,7 +97,7 @@ def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int 
         body = json.dumps(compact, ensure_ascii=False, indent=1)
 
     non_policy = "、".join(lexicon.non_policy_explanations)
-    return f"""下面是本次政治局会议的确定性差分数据（JSON）。请据此撰写结构化解读。
+    return f"""下面是本次{meeting_label(diff)}的确定性差分数据（JSON）。请据此撰写结构化解读。
 
 【输出 JSON 结构】
 {OUTPUT_SCHEMA}
