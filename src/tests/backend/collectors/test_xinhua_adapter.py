@@ -8,7 +8,12 @@ from typing import Any
 
 import pytest
 from policy_analysis.collectors.base import DiscoveredLink, ExtractedArticle
-from policy_analysis.collectors.xinhua import XinhuaCollector, _clean_content, extract_paragraphs
+from policy_analysis.collectors.xinhua import (
+    XinhuaCollector,
+    _clean_content,
+    extract_paragraphs,
+    strip_site_suffix,
+)
 
 FIXTURES = Path(__file__).with_name("fixtures")
 INCLUDE = ("中共中央政治局召开会议",)
@@ -901,3 +906,39 @@ def test_clean_content_drops_people_summary_bullets_before_dateline() -> None:
         "新华社北京7月30日电 中共中央政治局7月30日召开会议。\n会议研究了有关工作。"
     )
     assert _clean_content("■ 文件条款一\n■ 文件条款二") == "■ 文件条款一\n■ 文件条款二"
+
+
+def test_strip_site_suffix_removes_cn12371_decoration() -> None:
+    assert (
+        strip_site_suffix("中央经济工作会议在北京举行 习近平发表重要讲话_共产党员网")
+        == "中央经济工作会议在北京举行 习近平发表重要讲话"
+    )
+
+
+def test_clean_strips_cn12371_navigation_prefix_up_to_dateline() -> None:
+    content = (
+        "共产党员网首页 手机版 欢迎使用手机浏览 组工软件下载 用户中心 我的投稿 "
+        "思想理论 党章党规 党的历史 先进典型 培训工作 观摩交流 课件资源 专题课件 "
+        "新华社北京12月12日电 中央经济工作会议在北京举行。会议认为，今年经济运行总体平稳。"
+    )
+
+    assert _clean_content(content) == (
+        "新华社北京12月12日电 中央经济工作会议在北京举行。会议认为，今年经济运行总体平稳。"
+    )
+
+
+def test_clean_leaves_body_that_merely_mentions_party_site_unchanged() -> None:
+    content = "中央经济工作会议在北京举行。共产党员网首页同步转载了会议通稿全文。"
+
+    assert _clean_content(content) == content
+
+
+def test_clean_cuts_cn12371_extended_reading_tail_block() -> None:
+    content = (
+        "中央经济工作会议12月12日在北京举行。会议认为，今年经济运行总体平稳。\n"
+        "延伸阅读\n"
+        "抓重点 补短板 强弱项——专家学者深入解析中央经济工作会议精神\n"
+        "人民日报社论：坚决夺取全面建成小康社会伟大胜利"
+    )
+
+    assert _clean_content(content) == "中央经济工作会议12月12日在北京举行。会议认为，今年经济运行总体平稳。"

@@ -77,11 +77,19 @@ _PEOPLE_FOOTER_MARKER = re.compile(
 # People.com.cn's top navigation ends with a breadcrumb. In flattened text the
 # nav links precede it, so cut everything before the breadcrumb.
 _PEOPLE_BREADCRUMB_MARKER = re.compile(r"中国共产党新闻网\s*>>\s*[^\s]+")
+# 共产党员网（12371.cn）把整站导航作为正文第一段输出，导航以“共产党员网首页”
+# 开头、以「新华社…电」电头结束。只在导航签名出现时按电头截断，避免误删
+# 正文本身以“新华社”开头之外的合法内容。
+_CN12371_NAV_PREFIX = re.compile(r"^\s*共产党员网首页")
+# 共产党员网正文容器内的“延伸阅读 / 下载说明”侧栏块，出现在会议通稿末尾，
+# 属于页面装饰而非正文；按整行匹配，避免误切正文里出现的同名词句。
+_CN12371_TAIL_BLOCK = re.compile(r"(?:^|\n)\s*(?:延伸阅读|下载说明)\s*(?=\n|$)")
+_CN12371_NAV_LIMIT = 2000
 # Common article-body containers used by the supported official sites. Xinhua
 # uses ``#detail``; People.com.cn uses ``.show_text``/``#rm_txt_zw``. Matching
 # these containers keeps navigation, login prompts, and footers outside the body
 # instead of falling back to every ``<p>`` on the page.
-_ARTICLE_CONTAINER_IDS = frozenset({"detail", "rm_txt_zw", "artibody", "ozoom", "js_content"})
+_ARTICLE_CONTAINER_IDS = frozenset({"detail", "rm_txt_zw", "artibody", "ozoom", "js_content", "font_area"})
 _ARTICLE_CONTAINER_CLASSES = frozenset(
     {
         "show_text",
@@ -389,7 +397,7 @@ def _collapsed(value: str) -> str:
 
 _SITE_TITLE_SUFFIX = re.compile(
     r"\s*[-–—_|｜]{1,2}\s*"
-    r"(?:新华网|新华通讯社|人民网|央视网|中国网络电视台|央视国际|中国经济网|光明网|求是网|中国政府网)"
+    r"(?:新华网|新华通讯社|人民网|央视网|中国网络电视台|央视国际|中国经济网|光明网|求是网|中国政府网|共产党员网)"
     r"\s*$"
 )
 
@@ -427,9 +435,17 @@ def _clean_content(content: str) -> str:
         return content
 
     text = content
+    if _CN12371_NAV_PREFIX.match(text):
+        dateline = text.find("新华社")
+        if 0 < dateline <= _CN12371_NAV_LIMIT:
+            text = text[dateline:]
     breadcrumb = _PEOPLE_BREADCRUMB_MARKER.search(text)
     if breadcrumb is not None and breadcrumb.start() > 0:
         text = text[breadcrumb.start() :]
+
+    tail = _CN12371_TAIL_BLOCK.search(text)
+    if tail is not None and tail.start() > 0:
+        text = text[: tail.start()]
 
     marker = text.find(_READ_NEXT_MARKER)
     if marker != -1:

@@ -24,6 +24,8 @@ from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
     _DEFAULT_ALLOWED_DOMAINS,
+    CEWC_ARCHIVE_SPEC,
+    CEWC_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,
     FINANCE_COUNCIL_SPEC,
     PLENUM_OFFICIAL_ARCHIVE_SPEC,
@@ -244,6 +246,8 @@ def test_default_startup_bootstraps_all_default_scenarios(
             "中国证监会党委会会议",
             "中央政治局会议",
             "中央政治局会议（人民网存档）",
+            "中央经济工作会议",
+            "中央经济工作会议（历年通稿存档）",
             "中央财经委员会会议",
             "国务院常务会议",
         ]
@@ -284,8 +288,19 @@ def test_default_startup_bootstraps_all_default_scenarios(
             plenum_archive_rule = database.scalar(
                 select(CollectionRule).where(CollectionRule.name == "中国共产党中央委员会公报（官方档案）")
             )
+            cewc_category = database.scalar(
+                select(PolicyCategory).where(PolicyCategory.code == "central_economic_work_conference")
+            )
+            cewc_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中央经济工作会议")
+            )
+            cewc_archive_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中央经济工作会议（历年通稿存档）")
+            )
+            cewc_archive_source = database.scalar(select(Source).where(Source.code == "cewc_archive_12371"))
             plenum_source = database.scalar(select(Source).where(Source.code == "people"))
             archive_source = database.scalar(select(Source).where(Source.code == "official_plenum_archive"))
+            assert cewc_category is not None
             assert politburo_category is not None
             assert finance_category is not None
             assert state_council_category is not None
@@ -373,9 +388,23 @@ def test_default_startup_bootstraps_all_default_scenarios(
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == plenum_archive_rule.id)
             ) == len(load_seed_manifest(spec=PLENUM_OFFICIAL_ARCHIVE_SPEC))
+            assert cewc_rule is not None
+            assert cewc_archive_rule is not None
+            assert cewc_archive_source is not None
+            assert cewc_rule.history_years == 20
+            assert cewc_archive_rule.history_years == 20
+            assert cewc_archive_rule.trigger_mode == "manual"
+            assert cewc_archive_source.name == "共产党员网"
+            assert cewc_archive_rule.category_id == cewc_category.id
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == cewc_rule.id)
+            ) == len(load_seed_manifest(spec=CEWC_SPEC))
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == cewc_archive_rule.id)
+            ) == len(load_seed_manifest(spec=CEWC_ARCHIVE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 7
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 9
 
 
 def test_csrc_manifest_contains_target_article_and_ten_year_history() -> None:
@@ -418,6 +447,8 @@ def test_bootstrap_merges_default_domains_into_existing_source(
         "csrc_party_committee",
         "central_plenum_people",
         "central_plenum_official_archive",
+        "cewc",
+        "cewc_official_archive",
     }
     with database_sessions() as database:
         source = database.scalar(select(Source).where(Source.code == "xinhua"))

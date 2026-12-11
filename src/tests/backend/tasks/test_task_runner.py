@@ -1242,3 +1242,45 @@ def test_verified_people_seed_restores_full_headline_and_reuses_html(task_db) ->
         assert policy is not None
         assert policy.title == title
         assert "中共中央政治局1月25日召开会议" in policy.content_text
+
+
+def test_verified_cn12371_seed_stores_article_container_body_without_navigation(task_db) -> None:
+    url = "https://www.12371.cn/2024/12/12/ARTI1734011636857721.shtml"
+    title = "中央经济工作会议在北京举行 习近平发表重要讲话"
+    published = date(2024, 12, 12)
+    task_id, rule_id = catalog(
+        task_db,
+        seed_urls=[(url, True, title, published)],
+    )
+    with task_db.begin() as db:
+        rule = db.get(CollectionRule, rule_id)
+        assert rule is not None
+        rule.source.allowed_domains_json = '["www.12371.cn","news.12371.cn"]'
+        rule.include_keywords_json = '["中央经济工作会议"]'
+    lead = "中央经济工作会议12月12日在北京举行。中共中央总书记习近平发表重要讲话。"
+    extracted = (
+        "共产党员网首页 手机版 欢迎使用手机浏览 组工软件下载 用户中心 "
+        "发布时间：2024年12月12日 19:00 来源：新华社 编辑：宿党辉 "
+        + lead
+        + "会议认为，今年经济运行总体平稳。" * 10
+    )
+    html = (
+        "<html><body><div id='font_area'><div class='con'><div class='word'>"
+        f"<p>{lead}</p><p>会议认为，今年经济运行总体平稳。</p></div></div>"
+        "<p>延伸阅读</p><p>专家学者解析中央经济工作会议精神</p></div></body></html>"
+    )
+    client = FakeWebFetch(
+        task_db,
+        {url: article(published.isoformat(), content=extracted, title=f"{title}_共产党员网")},
+        texts={url: html},
+    )
+
+    assert runner(task_db, client).run(task_id).status is TaskStatus.SUCCEEDED
+    assert "http" in client.fetch_modes
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.title == title
+        assert policy.content_text.startswith(lead)
+        assert "共产党员网首页" not in policy.content_text
+        assert "延伸阅读" not in policy.content_text

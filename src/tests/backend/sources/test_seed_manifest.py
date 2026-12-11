@@ -520,3 +520,26 @@ def test_plenum_manifest_links_to_the_complete_17th_first_communique() -> None:
     )
 
     assert text.url == "https://www.wzdj.gov.cn/system/2007/10/23/100424362.shtml"
+
+
+def test_cewc_archive_manifest_covers_each_session_from_2012_to_2024_once() -> None:
+    entries = load_seed_manifest(spec=seed_bootstrap.CEWC_ARCHIVE_SPEC)
+
+    assert [entry.expected_published_date.year for entry in entries] == list(range(2012, 2025))
+    assert all(entry.is_verified for entry in entries)
+    assert all(entry.expected_title.startswith("中央经济工作会议") for entry in entries)
+    assert {urlsplit(entry.url).hostname for entry in entries} <= {"www.12371.cn", "news.12371.cn"}
+
+
+def test_cewc_and_cewc_archive_scenarios_share_one_series_category() -> None:
+    assert seed_bootstrap.CEWC_SPEC.category_code == seed_bootstrap.CEWC_ARCHIVE_SPEC.category_code
+    assert seed_bootstrap.CEWC_SPEC.category_name == seed_bootstrap.CEWC_ARCHIVE_SPEC.category_name
+    assert seed_bootstrap.CEWC_ARCHIVE_SPEC.source_name == "共产党员网"
+    assert seed_bootstrap.CEWC_ARCHIVE_SPEC.requires_url_date is False
+
+
+def test_cewc_current_manifest_pins_the_latest_two_communiques() -> None:
+    entries = load_seed_manifest(spec=seed_bootstrap.CEWC_SPEC)
+
+    assert [entry.expected_published_date.year for entry in entries] == [2025, 2026]
+    assert {urlsplit(entry.url).hostname for entry in entries} == {"www.news.cn"}

@@ -176,6 +176,52 @@ FINANCE_COUNCIL_SPEC = ScenarioSpec(
     title_must_contain=("中央财经委员会", "国家中长期经济社会发展战略若干重大问题"),
 )
 
+CEWC_SPEC = ScenarioSpec(
+    key="cewc",
+    resource_name="xinhua_cewc_seed_urls.json",
+    category_code="central_economic_work_conference",
+    category_name="中央经济工作会议",
+    category_description="新华社中央经济工作会议通稿（年度定调次年经济工作）",
+    rule_name="中央经济工作会议",
+    include_keywords=("中央经济工作会议",),
+    # 2012 年起（十八届）每届中央都召开，2012–2025 全部有公开通稿；窗口开到 20 年
+    # 是为了让「去年同期」基线真的找得到上一年的通稿。
+    history_years=20,
+    earliest_date=date(2012, 1, 1),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("中央经济工作会议",),
+    trigger_mode="schedule",
+    cron_expression="0 11,21 * 12 *",
+    schedule_enabled=True,
+    discovery={
+        "rss_urls": [],
+        "channel_urls": ["https://www.news.cn/politics/leaders/index.htm"],
+    },
+)
+
+CEWC_ARCHIVE_SPEC = ScenarioSpec(
+    key="cewc_official_archive",
+    resource_name="12371_cewc_archive_seed_urls.json",
+    category_code="central_economic_work_conference",
+    category_name="中央经济工作会议",
+    category_description="共产党员网历年中央经济工作会议通稿存档（2012–2024）",
+    rule_name="中央经济工作会议（历年通稿存档）",
+    include_keywords=("中央经济工作会议",),
+    # 历年通稿是「去年同期」基线的唯一来源：没有 2012–2024 的存档，
+    # 每年的解读都只能报 no_baseline。
+    history_years=20,
+    earliest_date=date(2012, 1, 1),
+    latest_date=date(2026, 12, 31),
+    title_must_contain=("中央经济工作会议",),
+    source_code="cewc_archive_12371",
+    source_name="共产党员网",
+    source_organization="共产党员网（12371.cn）",
+    source_base_url="https://www.12371.cn/special/lczyjjgzhy/",
+    allowed_domains=("www.12371.cn", "news.12371.cn"),
+    requires_url_date=False,
+    discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
+)
+
 STATE_COUNCIL_EXECUTIVE_SPEC = ScenarioSpec(
     key="state_council_executive",
     resource_name="xinhua_state_council_executive_seed_urls.json",
@@ -300,6 +346,8 @@ DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
     POLITBURO_SPEC,
     POLITBURO_PEOPLE_SPEC,
     FINANCE_COUNCIL_SPEC,
+    CEWC_SPEC,
+    CEWC_ARCHIVE_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,
     PLENUM_PEOPLE_SPEC,
@@ -375,16 +423,17 @@ def _read_manifest(path: Path | None, spec: ScenarioSpec) -> bytes:
 
 def _ensure_category(session: Session, spec: ScenarioSpec) -> PolicyCategory:
     category = session.scalar(select(PolicyCategory).where(PolicyCategory.code == spec.category_code))
-    if category is None and spec.category_code == PLENUM_CATEGORY_CODE:
-        # Reuse a site-created category for the same inventory and preserve its policy IDs.
+    if category is None:
+        # A category the site created through the form is keyed by name only,
+        # because its code is a generated ``custom_`` hash. Adopt that row so
+        # its policies keep their IDs, then publish the scenario's code as the
+        # stable series identifier external subscribers use.
         category = session.scalar(
             select(PolicyCategory)
             .where(PolicyCategory.name == spec.category_name)
             .order_by(PolicyCategory.id)
         )
-        if category is not None and category.code != spec.category_code:
-            # Publish the scenario's code as the stable series identifier that
-            # external subscribers use, instead of the generated ``custom_`` code.
+        if category is not None:
             category.code = spec.category_code
     if category is None:
         category = PolicyCategory(
@@ -460,6 +509,11 @@ def _ensure_rule(
             is_active=True,
         )
         session.add(rule)
+    elif rule.history_years < spec.history_years:
+        # A site-created rule for the same inventory may start with a one-year
+        # window. Widen it so the packaged history is actually reachable; never
+        # narrow a window the admin widened by hand.
+        rule.history_years = spec.history_years
     return rule
 
 

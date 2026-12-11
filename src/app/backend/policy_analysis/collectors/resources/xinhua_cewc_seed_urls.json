@@ -1,0 +1,14 @@
+[
+ {
+  "url": "https://www.news.cn/politics/leaders/20251211/a583f835702d4dc2b8990ddee4644e92/c.html",
+  "expected_title": "中央经济工作会议在北京举行 习近平发表重要讲话",
+  "expected_published_date": "2025-12-11",
+  "is_verified": true
+ },
+ {
+  "url": "https://www.news.cn/politics/leaders/20261210/42d1d25494a24ccd9e37e8e6ffc1f057/c.html",
+  "expected_title": "中央经济工作会议在北京举行 习近平发表重要讲话",
+  "expected_published_date": "2026-12-10",
+  "is_verified": true
+ }
+]

@@ -278,8 +278,14 @@ python scripts/reclean_policy_content.py --refetch               # 重抓 HTML �
 | `finance_council` | 中央财经委员会会议 | 中央财经委员会会议 | 9 年 | `collectors/resources/xinhua_finance_council_seed_urls.json` |
 | `state_council_executive` | 国务院常务会议 | 国务院常务会议 | 5 年 | `collectors/resources/xinhua_state_council_executive_seed_urls.json` |
 | `csrc_party_committee` | 中国证监会党委会会议 | 中国证监会党委会会议 | 10 年 | `collectors/resources/csrc_party_committee_seed_urls.json` |
+| `cewc` | 中央经济工作会议 | 中央经济工作会议 | 20 年 | `collectors/resources/xinhua_cewc_seed_urls.json` |
+| `cewc_official_archive` | 中央经济工作会议 | 中央经济工作会议（历年通稿存档） | 20 年 | `collectors/resources/12371_cewc_archive_seed_urls.json` |
 
 中央政治局会议由两条规则共同采集：`politburo`（新华网）保留 52 条 2021-08 至 2026-08 的已核验通稿；`politburo_people`（人民网存档）收录 98 条 2012-11-17 至 2021-06-01 的通稿，来自中国共产党新闻网「中央政治局会议」资料页，覆盖十八届以来每届任期内的全部公开会议。两条规则写入同一政策类别，按发生日期与事件签名去重。由于人民网页面 `<h1>` 常省略会议主题，采集器对经核验的人民网种子改用页面 `<title>` 还原完整标题（剥离「--新闻报道-人民网」等后缀），正文仍按 `<p>` 段落还原。2008-2011 年的官方页面已从新华网旧域名、中国政府网和人民网旧 `/GB/` 路径下线（分别返回 404/403），清单暂无法补齐；采集窗口已放宽到 20 年，后续取得可核验 URL 时可直接追加，无需再改规则。
+
+中央经济工作会议由两条规则共同采集：`cewc`（新华网）按 12 月 11:00 与 21:00 调度，发现并采集当年通稿，种子清单固定 2025 与 2026 两篇以验收适配器；`cewc_official_archive`（共产党员网存档）收录 2012–2024 共 13 篇历年通稿，来源为共产党员网（12371.cn）的「历年中央经济工作会议」专题，手工触发，不参与定时调度。两条规则写入同一政策类别 `central_economic_work_conference`，按发生日期与事件签名去重。历年存档的用途是「去年同期」基线：没有 2012–2024 的存档，每年的解读只能报 `no_baseline`。
+
+共产党员网的文章页把整站导航、侧栏与「延伸阅读」推荐块都放进正文容器外的同一段提取文本里，直接入库会让每篇通稿多出 4000–5000 字站点装饰，按千字归一的主体提及率会被稀释一半以上。因此对经核验的 12371 种子，采集判定仍使用提取文本（电头、「来源：新华社」与发布时间都在其中），入库正文改用原始 HTML 中 `#font_area` 正文容器的 `<p>` 段落重建，并剥离开头的导航前缀与结尾的「延伸阅读 / 下载说明」块。
 
 ### 2008–2012 年政治局会议归档补录
 

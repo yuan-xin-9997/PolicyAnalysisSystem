@@ -173,6 +173,23 @@ class TaskRunner:
                             html_title = collector.title_from_html(raw_html)
                             if html_title:
                                 article = replace(article, title=html_title)
+                    clean_body: str | None = None
+                    if (
+                        candidate.verified_seed
+                        and _is_12371_article(candidate.url)
+                        and isinstance(collector, XinhuaCollector)
+                    ):
+                        # 共产党员网把整站导航和侧栏都塞进提取文本，按千字统计的
+                        # 指标会被站点装饰稀释。用原始 HTML 的正文容器重建段落，
+                        # 判定仍用提取文本（电头、来源、发布时间都在其中）。
+                        try:
+                            nav_html = self._webfetch.fetch_text(candidate.url, mode="http")
+                        except (WebFetchClientError, ValueError):
+                            nav_html = None
+                        if nav_html is not None:
+                            candidate_body = collector.paragraph_body(nav_html)
+                            if candidate_body.strip():
+                                clean_body = candidate_body
                     if candidate.packaged_plenum:
                         html = self._webfetch.fetch_text(candidate.url, mode="http")
                         classification = classify_packaged_plenum(
@@ -196,6 +213,8 @@ class TaskRunner:
                         and len(" ".join(classification.content.split())) >= self._minimum_content_chars
                     ):
                         classification = replace(classification, accepted=True)
+                    if clean_body is not None:
+                        classification = replace(classification, content=clean_body)
                     seed_reason = _seed_mismatch(candidate, classification.title, classification.published_at)
                     if seed_reason:
                         raise _ItemFailure(seed_reason, "已核验种子元数据与页面不一致。")
@@ -556,6 +575,14 @@ def _rolling_window(now: datetime, years: int) -> tuple[datetime, datetime]:
     except ValueError:
         lower = midnight.replace(year=midnight.year - years, day=28)
     return lower, upper
+
+
+def _is_12371_article(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").casefold()
+    except ValueError:
+        return False
+    return host == "12371.cn" or host.endswith(".12371.cn")
 
 
 def _is_people_article(url: str) -> bool:
