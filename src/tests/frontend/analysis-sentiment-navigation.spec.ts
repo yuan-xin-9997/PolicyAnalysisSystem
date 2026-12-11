@@ -36,6 +36,19 @@ describe('政策情绪图交互', () => {
         if (String(input).includes('/analysis/sentiment-keywords')) {
           return Promise.resolve(jsonResponse({ defaults: { development_keywords: ['发展'], security_keywords: ['安全'] }, categories: [] }))
         }
+        if (String(input).includes('/analysis/sentiment-axes')) {
+          return Promise.resolve(
+            jsonResponse({
+              category: null,
+              comparison: 'year_over_year',
+              axes: [],
+              subjects: [],
+              rejected_axes: [],
+              excluded: 0,
+              items: [],
+            }),
+          )
+        }
         if (String(input).includes('/analysis/sentiment-deltas')) {
           return Promise.resolve(
             jsonResponse({

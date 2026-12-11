@@ -22,6 +22,7 @@ from policy_analysis.analysis.schemas import (
     PolicyComparisonReport,
     PolicySentimentFeed,
     PolicySentimentResult,
+    SentimentAxesResult,
     SentimentComparison,
     SentimentDeltaResult,
     SentimentKeywordCategory,
@@ -126,6 +127,17 @@ def get_policy_sentiment(
     service: AnalysisService = Depends(get_analysis_service),
 ) -> PolicySentimentResult:
     return service.policy_sentiment(category_id)
+
+
+@router.get("/sentiment-axes", response_model=SentimentAxesResult)
+def get_sentiment_axes(
+    category_id: Annotated[int | None, Query(ge=1)] = None,
+    comparison: SentimentComparison = "year_over_year",
+    _user: PublicUser = Depends(require_analysis_page),
+    service: AnalysisService = Depends(get_analysis_service),
+) -> SentimentAxesResult:
+    """Per-meeting dial positions and subject mentions, with baseline deltas."""
+    return service.sentiment_axes(category_id, comparison)
 
 
 @router.get("/sentiment-deltas", response_model=SentimentDeltaResult)

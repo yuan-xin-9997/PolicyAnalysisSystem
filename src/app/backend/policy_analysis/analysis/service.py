@@ -10,7 +10,15 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from policy_analysis.analysis.agenda import AgendaScope, scope_for_category
+from policy_analysis.analysis.agenda import AgendaScope, han_chars, scope_for_category
+from policy_analysis.analysis.axes import (
+    axis_definitions,
+    count_subjects,
+    per_thousand,
+    rejected_axis_notes,
+    score_axes,
+    subject_definitions,
+)
 from policy_analysis.analysis.meeting_wording import compare_meetings
 from policy_analysis.analysis.models import AnalysisTask
 from policy_analysis.analysis.repository import AnalysisRepository, AnalysisRepositoryError
@@ -19,9 +27,12 @@ from policy_analysis.analysis.schemas import (
     AnalysisTaskLogPage,
     AnalysisTaskPage,
     AnalysisTaskSummary,
+    AxisDefinition,
+    AxisValue,
     CreateAnalysisTaskResponse,
     DisappearedTerm,
     FirstUseTerm,
+    MeetingAxes,
     MeetingBaseline,
     MeetingWordingResult,
     PolicyComparisonReport,
@@ -30,6 +41,8 @@ from policy_analysis.analysis.schemas import (
     PolicySentimentFeedItem,
     PolicySentimentPoint,
     PolicySentimentResult,
+    RejectedAxis,
+    SentimentAxesResult,
     SentimentCategory,
     SentimentCategoryRef,
     SentimentComparison,
@@ -41,6 +54,8 @@ from policy_analysis.analysis.schemas import (
     SentimentModelInfo,
     SentimentSourceRef,
     SentimentTerm,
+    SubjectDefinition,
+    SubjectValue,
     WordFrequencyItem,
     WordFrequencyResult,
     WordRelationItem,
@@ -379,26 +394,7 @@ class AnalysisService:
         self, category_id: int | None, comparison: SentimentComparison
     ) -> SentimentDeltaResult:
         """Score change against a baseline, plus the words that went silent."""
-        categories = [
-            SentimentCategory(
-                id=int(row["id"]),
-                code=str(row["code"]),
-                name=str(row["name"]),
-                policy_count=int(row["policy_count"]),
-                keyword_config_version=int(row["keyword_config_version"]),
-            )
-            for row in self.repository.sentiment_categories()
-        ]
-        if category_id is None:
-            selected = categories[0] if categories else None
-        else:
-            selected = next((category for category in categories if category.id == category_id), None)
-            if selected is None:
-                raise APIError(
-                    status_code=404,
-                    code="POLICY_CATEGORY_NOT_FOUND",
-                    message="政策类别不存在或暂无可分析政策。",
-                )
+        categories, selected = self._sentiment_category(category_id)
 
         model = SentimentModelInfo(
             name=MODEL_NAME,
@@ -414,17 +410,7 @@ class AnalysisService:
             )
 
         development_keywords, security_keywords = self._keywords_for_category(selected.id)
-        policies = sorted(self.repository.sentiment_policies(selected.id), key=lambda policy: (policy.id,))
-        policies.sort(key=lambda policy: (_meeting_day(policy), policy.id))
-
-        scored: list[tuple[object, object]] = []
-        excluded = 0
-        for policy in policies:
-            scope = scope_for_category(selected.code, policy.content_text)
-            if not scope.scored:
-                excluded += 1
-                continue
-            scored.append((policy, scope))
+        scored, excluded = self._scored_meetings(selected)
 
         if not scored:
             return SentimentDeltaResult(
@@ -501,6 +487,158 @@ class AnalysisService:
             category=selected,
             comparison=comparison,
             model=model,
+            excluded=excluded,
+            items=items,
+        )
+
+    def _sentiment_category(
+        self, category_id: int | None
+    ) -> tuple[list[SentimentCategory], SentimentCategory | None]:
+        categories = [
+            SentimentCategory(
+                id=int(row["id"]),
+                code=str(row["code"]),
+                name=str(row["name"]),
+                policy_count=int(row["policy_count"]),
+                keyword_config_version=int(row["keyword_config_version"]),
+            )
+            for row in self.repository.sentiment_categories()
+        ]
+        if category_id is None:
+            return categories, (categories[0] if categories else None)
+        selected = next((category for category in categories if category.id == category_id), None)
+        if selected is None:
+            raise APIError(
+                status_code=404,
+                code="POLICY_CATEGORY_NOT_FOUND",
+                message="政策类别不存在或暂无可分析政策。",
+            )
+        return categories, selected
+
+    def _scored_meetings(self, category: SentimentCategory) -> tuple[list[tuple[object, object]], int]:
+        """Return ``[(policy, agenda_scope)]`` chronologically, plus excluded count."""
+        policies = sorted(self.repository.sentiment_policies(category.id), key=lambda policy: policy.id)
+        policies.sort(key=lambda policy: (_meeting_day(policy), policy.id))
+        scored: list[tuple[object, object]] = []
+        excluded = 0
+        for policy in policies:
+            scope = scope_for_category(category.code, policy.content_text)
+            if not scope.scored:
+                excluded += 1
+                continue
+            scored.append((policy, scope))
+        return scored, excluded
+
+    def sentiment_axes(self, category_id: int | None, comparison: SentimentComparison) -> SentimentAxesResult:
+        """Per-meeting dial positions plus a subject mention ledger."""
+        _categories, selected = self._sentiment_category(category_id)
+        if selected is None:
+            return SentimentAxesResult(
+                category=None,
+                comparison=comparison,
+                axes=[],
+                subjects=[],
+                rejected_axes=[],
+                excluded=0,
+                items=[],
+            )
+
+        scored, excluded = self._scored_meetings(selected)
+        days = [_meeting_day(policy) for policy, _scope in scored]
+        axis_scores = [score_axes(scope.text) for _policy, scope in scored]
+        subject_counts = [count_subjects(scope.text) for _policy, scope in scored]
+        texts = [scope.text for _policy, scope in scored]
+
+        items: list[MeetingAxes] = []
+        for index, (policy, scope) in enumerate(scored):
+            baseline_index = _baseline_for(index, days, comparison)
+            axes: list[AxisValue] = []
+            for position, current_axis in enumerate(axis_scores[index]):
+                baseline_axis = axis_scores[baseline_index][position] if baseline_index is not None else None
+                baseline_score = None if baseline_axis is None else baseline_axis.score
+                delta = (
+                    round(current_axis.score - baseline_score, 1)
+                    if current_axis.score is not None and baseline_score is not None
+                    else None
+                )
+                axes.append(
+                    AxisValue(
+                        key=current_axis.key,
+                        left_count=current_axis.left_count,
+                        right_count=current_axis.right_count,
+                        score=current_axis.score,
+                        baseline_score=baseline_score,
+                        delta=delta,
+                        left_terms=[
+                            SentimentTerm(term=term, count=count) for term, count in current_axis.left_terms
+                        ],
+                        right_terms=[
+                            SentimentTerm(term=term, count=count) for term, count in current_axis.right_terms
+                        ],
+                    )
+                )
+
+            subjects: list[SubjectValue] = []
+            for position, current_subject in enumerate(subject_counts[index]):
+                baseline_subject = (
+                    subject_counts[baseline_index][position] if baseline_index is not None else None
+                )
+                current_rate = per_thousand(current_subject.count, texts[index])
+                baseline_rate = (
+                    None
+                    if baseline_index is None or baseline_subject is None
+                    else per_thousand(baseline_subject.count, texts[baseline_index])
+                )
+                subjects.append(
+                    SubjectValue(
+                        key=current_subject.key,
+                        count=current_subject.count,
+                        per_thousand=current_rate,
+                        baseline_count=None if baseline_subject is None else baseline_subject.count,
+                        baseline_per_thousand=baseline_rate,
+                        delta_per_thousand=(
+                            None if baseline_rate is None else round(current_rate - baseline_rate, 2)
+                        ),
+                        terms=[
+                            SentimentTerm(term=term, count=count) for term, count in current_subject.terms
+                        ],
+                    )
+                )
+
+            items.append(
+                MeetingAxes(
+                    policy_id=policy.id,
+                    title=policy.title,
+                    occurred_on=days[index],
+                    han_chars=han_chars(scope.text),
+                    baseline_policy_id=(None if baseline_index is None else scored[baseline_index][0].id),
+                    baseline_occurred_on=None if baseline_index is None else days[baseline_index],
+                    axes=axes,
+                    subjects=subjects,
+                )
+            )
+
+        return SentimentAxesResult(
+            category=selected,
+            comparison=comparison,
+            axes=[
+                AxisDefinition(
+                    key=axis.key,
+                    name=axis.name,
+                    left_label=axis.left_label,
+                    right_label=axis.right_label,
+                    description=axis.description,
+                )
+                for axis in axis_definitions()
+            ],
+            subjects=[
+                SubjectDefinition(key=subject.key, name=subject.name, description=subject.description)
+                for subject in subject_definitions()
+            ],
+            rejected_axes=[
+                RejectedAxis(key=item["key"], name=item["name"], reason=item["reason"])
+                for item in rejected_axis_notes()
+            ],
             excluded=excluded,
             items=items,
         )

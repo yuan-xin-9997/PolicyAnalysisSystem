@@ -17,6 +17,7 @@ import { useAuthStore } from '../../stores/auth'
 import { formatBeijingTime } from '../../utils/time'
 import WordCloudChart from '../../components/charts/WordCloudChart.vue'
 import PolicySentimentChart from '../../components/charts/PolicySentimentChart.vue'
+import SentimentAxesPanel from './SentimentAxesPanel.vue'
 import SentimentDeltaPanel from './SentimentDeltaPanel.vue'
 import RelationGraphChart from '../../components/charts/RelationGraphChart.vue'
 import MeetingWordingPanel from './MeetingWordingPanel.vue'
@@ -434,6 +435,8 @@ async function sortWords(by: 'frequency' | 'tfidf'): Promise<void> {
         否则同一篇通稿会因为多带一个议程而显得"更偏安全"；不含经济议程的会议整场不进入该轴。
         悬停数据点可查看具体词频依据。该模型只反映用词侧重，不代表政策价值判断。
       </p>
+
+      <SentimentAxesPanel :category-id="sentimentCategoryId" />
 
       <SentimentDeltaPanel :category-id="sentimentCategoryId" />
 

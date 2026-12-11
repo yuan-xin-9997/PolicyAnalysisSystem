@@ -300,6 +300,85 @@ class SentimentDeltaResult(StrictModel):
     items: list[SentimentDeltaPoint]
 
 
+class AxisDefinition(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    key: str
+    name: str
+    left_label: str
+    right_label: str
+    description: str
+
+
+class SubjectDefinition(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    key: str
+    name: str
+    description: str
+
+
+class RejectedAxis(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    key: str
+    name: str
+    reason: str
+
+
+class AxisValue(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    key: str
+    left_count: int = Field(ge=0)
+    right_count: int = Field(ge=0)
+    score: float | None = Field(
+        default=None,
+        description="-100..100；命中数不足时为空，表示证据不足，不给出刻度",
+    )
+    baseline_score: float | None
+    delta: float | None
+    left_terms: list[SentimentTerm]
+    right_terms: list[SentimentTerm]
+
+
+class SubjectValue(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    key: str
+    count: int = Field(ge=0)
+    per_thousand: float = Field(ge=0)
+    baseline_count: int | None
+    baseline_per_thousand: float | None
+    delta_per_thousand: float | None
+    terms: list[SentimentTerm]
+
+
+class MeetingAxes(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    policy_id: int = Field(ge=1)
+    title: str
+    occurred_on: date
+    han_chars: int = Field(ge=0)
+    baseline_policy_id: int | None
+    baseline_occurred_on: date | None
+    axes: list[AxisValue]
+    subjects: list[SubjectValue]
+
+
+class SentimentAxesResult(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    category: SentimentCategory | None
+    comparison: SentimentComparison
+    axes: list[AxisDefinition]
+    subjects: list[SubjectDefinition]
+    rejected_axes: list[RejectedAxis]
+    excluded: int = Field(ge=0, description="因不含经济议程而未参与计算的会议数")
+    items: list[MeetingAxes]
+
+
 MeetingBaseline = Literal["year_over_year", "previous"]
 
 

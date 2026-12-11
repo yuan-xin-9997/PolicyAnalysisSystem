@@ -214,6 +214,14 @@ curl -sS \
 
 需要按政策类别获取事件发生时间、标题和原文链接的离散序列时，见 [政策节点（离散标的）数据接口](integration-policy-nodes.md)。
 
+需要多刻度与主体提及数据时，调用 `GET /api/v1/analysis/sentiment-axes?category_id=<id>&comparison=year_over_year|previous`。
+
+- `axes` 为刻度定义，每条刻度有 `left_label` / `right_label` 两极，得分 `(左极 - 右极) / (左极 + 右极) × 100`，与篇幅无关；
+- 只有两条刻度：`development_security`（发展 ↔ 安全，与情绪分同源）与 `demand_supply`（需求 ↔ 供给）。候选的「防御 ↔ 博弈」「公平 ↔ 效率」「逆周期 ↔ 跨周期」因两极命中太少被否决，原因写在 `rejected_axes` 里；
+- `items[].axes[].score` 可能为 `null`：命中词不足 3 次时表示「证据不足」，不要当作 0；
+- `items[].subjects[]` 为主体提及，`count` 是次数、`per_thousand` 是每千字次数；`count=0` 表示这场会议没提到该主体，这本身就是信息；
+- `excluded` 表示因不含经济议程而未参与计算的会议数。
+
 需要「同比 / 较上次」的情绪分变化与消失词时，调用 `GET /api/v1/analysis/sentiment-deltas?category_id=<id>&comparison=year_over_year|previous`。返回每个计分会议的当期得分、基准会议得分、差值、发展词/安全词增减，以及 `disappeared`（此前用过、本次消失的词表词汇，含连续出现场次）与 `first_use`。顶层 `excluded` 表示该类因无经济议程而未进入差分的会议数。
 
 需要经济会议原句和词频差值时，可独立调用 `GET /api/v1/analysis/meeting-wording`。该接口沿用 `analysis:read`，可传 `policy_id` 和 `comparison=year_over_year|previous`，词频按两期经济议程正文使用同一主题词表计算。

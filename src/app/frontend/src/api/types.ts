@@ -343,6 +343,68 @@ export interface SentimentDeltaPoint {
   first_use: SentimentFirstUseTerm[]
 }
 
+export interface AxisDefinition {
+  key: string
+  name: string
+  left_label: string
+  right_label: string
+  description: string
+}
+
+export interface SubjectDefinition {
+  key: string
+  name: string
+  description: string
+}
+
+export interface RejectedAxis {
+  key: string
+  name: string
+  reason: string
+}
+
+export interface AxisValue {
+  key: string
+  left_count: number
+  right_count: number
+  score: number | null
+  baseline_score: number | null
+  delta: number | null
+  left_terms: SentimentTerm[]
+  right_terms: SentimentTerm[]
+}
+
+export interface SubjectValue {
+  key: string
+  count: number
+  per_thousand: number
+  baseline_count: number | null
+  baseline_per_thousand: number | null
+  delta_per_thousand: number | null
+  terms: SentimentTerm[]
+}
+
+export interface MeetingAxes {
+  policy_id: number
+  title: string
+  occurred_on: string
+  han_chars: number
+  baseline_policy_id: number | null
+  baseline_occurred_on: string | null
+  axes: AxisValue[]
+  subjects: SubjectValue[]
+}
+
+export interface SentimentAxesResult {
+  category: SentimentCategory | null
+  comparison: 'year_over_year' | 'previous'
+  axes: AxisDefinition[]
+  subjects: SubjectDefinition[]
+  rejected_axes: RejectedAxis[]
+  excluded: number
+  items: MeetingAxes[]
+}
+
 export interface SentimentDeltaResult {
   category: SentimentCategory | null
   comparison: 'year_over_year' | 'previous'

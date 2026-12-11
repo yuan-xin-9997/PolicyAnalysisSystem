@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/vue'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -74,6 +74,73 @@ const sentiment = {
     },
   ],
   total: 2,
+}
+
+const sentimentAxes = {
+  category: sentiment.category,
+  comparison: 'year_over_year',
+  axes: [
+    { key: 'development_security', name: '发展 ↔ 安全', left_label: '发展', right_label: '安全', description: '' },
+    { key: 'demand_supply', name: '需求 ↔ 供给', left_label: '需求侧', right_label: '供给侧', description: '' },
+  ],
+  subjects: [
+    { key: 'housing', name: '房地产', description: '风险与资产' },
+    { key: 'technology', name: '科技创新', description: '谁挑大梁' },
+  ],
+  rejected_axes: [{ key: 'defense_offense', name: '防御 ↔ 博弈', reason: '两极命中过少' }],
+  excluded: 1,
+  items: [
+    {
+      policy_id: 9,
+      title: '分析研究当前经济形势和经济工作',
+      occurred_on: '2024-09-26',
+      han_chars: 800,
+      baseline_policy_id: 3,
+      baseline_occurred_on: '2023-07-24',
+      axes: [
+        {
+          key: 'development_security',
+          left_count: 20,
+          right_count: 3,
+          score: 73.9,
+          baseline_score: 60,
+          delta: 13.9,
+          left_terms: [{ term: '经济', count: 14 }],
+          right_terms: [{ term: '风险', count: 3 }],
+        },
+        {
+          key: 'demand_supply',
+          left_count: 5,
+          right_count: 9,
+          score: null,
+          baseline_score: null,
+          delta: null,
+          left_terms: [{ term: '内需', count: 2 }],
+          right_terms: [{ term: '产业', count: 3 }],
+        },
+      ],
+      subjects: [
+        {
+          key: 'housing',
+          count: 2,
+          per_thousand: 2.5,
+          baseline_count: 0,
+          baseline_per_thousand: 0,
+          delta_per_thousand: 2.5,
+          terms: [{ term: '房地产', count: 2 }],
+        },
+        {
+          key: 'technology',
+          count: 0,
+          per_thousand: 0,
+          baseline_count: 0,
+          baseline_per_thousand: 0,
+          delta_per_thousand: 0,
+          terms: [],
+        },
+      ],
+    },
+  ],
 }
 
 const sentimentDeltas = {
@@ -195,6 +262,7 @@ function mockFetch(task: object = succeededTask, list: object[] = [succeededTask
       }
       return Promise.resolve(jsonResponse(sentimentKeywords))
     }
+    if (url.includes('/analysis/sentiment-axes')) return Promise.resolve(jsonResponse(sentimentAxes))
     if (url.includes('/analysis/sentiment-deltas')) return Promise.resolve(jsonResponse(sentimentDeltas))
     if (url.includes('/analysis/sentiment')) return Promise.resolve(jsonResponse(sentiment))
     if (url.includes('/comparison-report')) return Promise.resolve(jsonResponse(comparisonReport))
@@ -280,6 +348,19 @@ describe('政策分析', () => {
     )
   })
 
+  it('刻度区给出两极得分与主体提及，并解释被否决的轴', async () => {
+    vi.stubGlobal('fetch', mockFetch())
+    await renderAnalysis()
+
+    expect(await screen.findByRole('heading', { name: '会议刻度与主体' })).toBeInTheDocument()
+    expect(await screen.findByText('发展 ↔ 安全')).toBeInTheDocument()
+    expect(screen.getByText('+73.9')).toBeInTheDocument()
+    expect(screen.getByText('证据不足（14 次命中）')).toBeInTheDocument()
+    expect(screen.getByText(/另有 1 场会议不含经济议程/)).toBeInTheDocument()
+    expect(screen.getByText(/本场未提到的：科技创新/)).toBeInTheDocument()
+    expect(screen.getByText(/为什么只有两条刻度/)).toBeInTheDocument()
+  })
+
   it('情绪差分区给出同比变化与消失词，并说明排除口径', async () => {
     const fetchMock = mockFetch()
     vi.stubGlobal('fetch', fetchMock)
@@ -290,7 +371,8 @@ describe('政策分析', () => {
     expect(screen.getByText('逆周期 · 2场')).toBeInTheDocument()
     expect(screen.getByText(/已排除 1 场不含经济议程的会议/)).toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole('button', { name: '较上次' }))
+    const deltaRegion = screen.getByRole('region', { name: '情绪差分' })
+    await fireEvent.click(within(deltaRegion).getByRole('button', { name: '较上次' }))
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
