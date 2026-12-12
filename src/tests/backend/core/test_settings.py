@@ -50,6 +50,22 @@ def test_masked_settings_never_returns_secret_values(tmp_path) -> None:
     assert visible["webfetch"]["api_key"] == "********"
 
 
+def test_token_budgets_stay_visible_while_tokens_are_masked(tmp_path) -> None:
+    config = tmp_path / "app.json"
+    config.write_text("{}", encoding="utf-8")
+    settings = load_settings(
+        config_path=config,
+        project_root=tmp_path,
+        environ={
+            "POLICY_ANALYSIS_LLM__API_KEY": "secret-llm-key",
+            "POLICY_ANALYSIS_LLM__MAX_OUTPUT_TOKENS": "8000",
+        },
+    )
+    visible = masked_settings(settings)
+    assert visible["llm"]["api_key"] == "********"
+    assert visible["llm"]["max_output_tokens"] == 8000
+
+
 def test_invalid_server_port_is_rejected(tmp_path) -> None:
     config = tmp_path / "app.json"
     config.write_text(json.dumps({"server": {"port": 65536}}), encoding="utf-8")

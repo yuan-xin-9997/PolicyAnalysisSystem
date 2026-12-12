@@ -181,12 +181,26 @@ def load_settings_snapshot(
     )
 
 
+_SENSITIVE_PARTS = ("password", "secret", "api_key")
+
+
+def _is_sensitive_key(key: str) -> bool:
+    """Secrets are masked; token *budgets* are not.
+
+    Matching the bare word ``token`` also hid ``llm.max_output_tokens``, which is
+    exactly the knob operators need to see when a reasoning model truncates.
+    """
+    lowered = key.lower()
+    if any(part in lowered for part in _SENSITIVE_PARTS):
+        return True
+    return lowered == "token" or lowered.endswith("_token")
+
+
 def masked_settings(settings: AppSettings) -> dict[str, object]:
     data = settings.model_dump(mode="json")
-    sensitive_parts = ("password", "secret", "token", "api_key")
 
     def mask(value: Any, key: str = "") -> Any:
-        if any(part in key.lower() for part in sensitive_parts):
+        if _is_sensitive_key(key):
             return "********"
         if isinstance(value, dict):
             return {child_key: mask(child, child_key) for child_key, child in value.items()}
