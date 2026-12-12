@@ -742,15 +742,28 @@ def _publisher(author: str, content: str, host: str | None = None) -> str:
     normalized_author = author.strip()
     if normalized_author in _OFFICIAL_AUTHORS:
         return normalized_author
-    if "来源：人民日报" in content or "人民网－人民日报" in content:
+    # 人民日报在人民网上的转载页把来源写成「来源：人民网－人民日报」，先按联合署名判。
+    if "人民网－人民日报" in content:
         return "人民日报"
-    if "来源：人民网" in content:
-        return "人民网"
-    if "来源：新华社" in content or "新华社北京" in content:
-        return "新华社"
-    if "来源：新华网" in content:
-        return "新华网"
+    # 老页面常把来源工具栏写成「来源： 人民日报;2011-12-15 08:49:52」——冒号后带
+    # 空格、后面还粘着时间串，逐字包含判断会漏掉，改用允许空白的模式匹配。
+    source = _SOURCE_LINE.search(content)
+    if source is not None:
+        outlet = source.group(1)
+        if outlet in _SOURCE_OUTLETS:
+            return _SOURCE_OUTLETS[outlet]
     return _site_publisher(host or "")
+
+
+_SOURCE_LINE = re.compile(r"来源[：:]\s*(人民日报|人民网|新华社|新华网|中国人大网|中国政府网)")
+_SOURCE_OUTLETS = {
+    "人民日报": "人民日报",
+    "人民网": "人民网",
+    "新华社": "新华社",
+    "新华网": "新华网",
+    "中国人大网": "中国人大网",
+    "中国政府网": "中国政府网",
+}
 
 
 def _site_publisher(host: str) -> str:
@@ -766,6 +779,14 @@ def _site_publisher(host: str) -> str:
         return "新华社"
     if host == "cctv.com" or host.endswith(".cctv.com"):
         return "央视网"
+    if host == "npc.gov.cn" or host.endswith(".npc.gov.cn"):
+        return "中国人大网"
+    if host == "12371.cn" or host.endswith(".12371.cn"):
+        return "共产党员网"
+    if host == "gov.cn" or host.endswith(".gov.cn"):
+        return "中国政府网"
+    if host == "qstheory.cn" or host.endswith(".qstheory.cn"):
+        return "求是网"
     return ""
 
 

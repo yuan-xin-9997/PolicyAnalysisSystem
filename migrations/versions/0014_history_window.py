@@ -20,12 +20,16 @@ _CONSTRAINT = "ck_collection_rules_history_years"
 
 
 def upgrade() -> None:
+    # 上一次迁移若在重建表的中途失败，会留下这张临时表；先清掉，否则重建时报
+    # 「table _alembic_tmp_collection_rules already exists」。
+    op.execute("DROP TABLE IF EXISTS _alembic_tmp_collection_rules")
     with op.batch_alter_table("collection_rules", schema=None) as batch:
         batch.drop_constraint(_CONSTRAINT, type_="check")
         batch.create_check_constraint(_CONSTRAINT, "history_years BETWEEN 1 AND 30")
 
 
 def downgrade() -> None:
+    op.execute("DROP TABLE IF EXISTS _alembic_tmp_collection_rules")
     with op.batch_alter_table("collection_rules", schema=None) as batch:
         batch.drop_constraint(_CONSTRAINT, type_="check")
         batch.create_check_constraint(_CONSTRAINT, "history_years BETWEEN 1 AND 20")

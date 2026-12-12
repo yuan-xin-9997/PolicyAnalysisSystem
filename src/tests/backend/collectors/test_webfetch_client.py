@@ -124,6 +124,17 @@ def test_extract_article_sends_complete_request_and_maps_complete_response() -> 
     )
 
 
+def test_extract_article_uses_plain_http_for_http_only_sites() -> None:
+    http_url = "http://www.npc.gov.cn/zgrdw/npc/wbgwyz/hyhd/2006-12/08/content_354845.htm"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["fetch_options"]["mode"] == "http"
+        return httpx.Response(200, json=_article_payload())
+
+    with _client(handler) as client:
+        assert client.extract_article(http_url).title == "中共中央政治局召开会议"
+
+
 def test_fetch_text_sends_fixed_options_and_returns_original_body() -> None:
     original_body = "<?xml version='1.0'?><rss>\n  原样保留  \n</rss>"
 

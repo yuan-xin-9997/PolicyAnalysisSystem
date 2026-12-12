@@ -533,6 +533,9 @@ def test_archive_page_without_author_falls_back_to_domain_publisher() -> None:
         ("https://www.xinhuanet.com/politics/leaders/2018-04/02/c_1.htm", "新华社"),
         ("https://www.news.cn/politics/leaders/2019-04/22/c_2.htm", "新华社"),
         ("https://cpc.people.com.cn/n1/2020/1031/c64094-1.html", "人民网"),
+        ("http://www.npc.gov.cn/zgrdw/npc/wbgwyz/hyhd/2006-12/08/content_354845.htm", "中国人大网"),
+        ("https://www.12371.cn/2020/12/31/ARTI1.shtml", "共产党员网"),
+        ("https://www.gov.cn/guowuyuan/2020-12/31/content_1.htm", "中国政府网"),
     )
 
     for url, expected in cases:
@@ -542,6 +545,24 @@ def test_archive_page_without_author_falls_back_to_domain_publisher() -> None:
             datetime(2020, 1, 1, tzinfo=UTC),
         )
         assert result.publisher == expected, url
+
+
+def test_source_line_with_blank_after_colon_sets_publisher() -> None:
+    collector = _collector()
+    body = "新华社北京12月15日电 中央经济工作会议在北京举行。" + ("会议内容。" * 30)
+    cases = (
+        ("来源： 人民日报;2011-12-15 08:49:52", "人民日报"),
+        ("来源：新华社", "新华社"),
+        ("来源: 人民网", "人民网"),
+    )
+
+    for source_line, expected in cases:
+        result = collector.classify(
+            "http://www.npc.gov.cn/zgrdw/npc/xinwen/syxw/2011-12/15/content_1682023.htm",
+            _article(author="", content=f"{source_line} {body}"),
+            datetime(2020, 1, 1, tzinfo=UTC),
+        )
+        assert result.publisher == expected, source_line
 
 
 def test_long_text_mentioning_video_is_not_treated_as_video_only() -> None:

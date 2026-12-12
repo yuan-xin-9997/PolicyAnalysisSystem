@@ -188,7 +188,9 @@ class WebFetchClient:
                 "adapter": "generic.article",
                 "fetch_options": {
                     "url": url,
-                    "mode": "auto",
+                    # 纯 http 站点（如没有 TLS 端口的 www.npc.gov.cn）只有明文端口，
+                    # auto 策略会先试 https 而直接握手失败，必须显式走 http。
+                    "mode": "http" if url.lower().startswith("http://") else "auto",
                     "save_artifact": True,
                 },
             },

@@ -55,10 +55,24 @@ def run_migrations_online() -> None:
     engine = build_engine(_database_path())
     try:
         with engine.connect() as connection:
-            context.configure(connection=connection, target_metadata=target_metadata)
+            # SQLite 的批量迁移（``batch_alter_table``）靠「建新表 → 拷贝 → 删旧表
+            # → 改名」实现；只要外部表还带指向旧表的外键，``DROP TABLE`` 就会因
+            # ``PRAGMA foreign_keys=ON`` 直接失败。约束在迁移过程中不可能被破坏，
+            # 因此迁移期间关闭外键检查，结束后恢复。
+            sqlite = connection.dialect.name == "sqlite"
+            # 直接用 DBAPI 连接执行 PRAGMA：走 SQLAlchemy 会在迁移事务之外再开一个
+            # 事务，导致迁移的提交被回滚。
+            raw = connection.connection.dbapi_connection if sqlite else None
+            if raw is not None:
+                raw.execute("PRAGMA foreign_keys=OFF")
+            try:
+                context.configure(connection=connection, target_metadata=target_metadata)
 
-            with context.begin_transaction():
-                context.run_migrations()
+                with context.begin_transaction():
+                    context.run_migrations()
+            finally:
+                if raw is not None:
+                    raw.execute("PRAGMA foreign_keys=ON")
     finally:
         engine.dispose()
 
