@@ -1244,6 +1244,52 @@ def test_verified_people_seed_restores_full_headline_and_reuses_html(task_db) ->
         assert "中共中央政治局1月25日召开会议" in policy.content_text
 
 
+def test_verified_npc_seed_rebuilds_br_separated_body_from_zoom_container(task_db) -> None:
+    url = "http://www.npc.gov.cn/zgrdw/npc/wbgwyz/hyhd/2006-12/08/content_354845.htm"
+    title = "中央经济工作会议在北京召开"
+    published = date(2006, 12, 8)
+    task_id, rule_id = catalog(
+        task_db,
+        seed_urls=[(url, True, title, published)],
+    )
+    with task_db.begin() as db:
+        rule = db.get(CollectionRule, rule_id)
+        assert rule is not None
+        rule.source.allowed_domains_json = '["www.npc.gov.cn","npc.gov.cn"]'
+        rule.include_keywords_json = '["中央经济工作会议"]'
+        # 2006 年的通稿需要 20 年以上的回溯窗口，历史存档规则按 25 年配置。
+        rule.history_years = 25
+    lead = "中央经济工作会议12月5日至7日在北京召开。"
+    extracted = (
+        "当前位置： 首页 > 会议活动 中央经济工作会议在北京召开 "
+        "来源：《人民日报》 2006年12月08日 责任编辑 包瓴瓴 "
+        + lead
+        + "会议指出，明年经济工作要稳中求进。" * 10
+        + " 相关文章 吴邦国出席活动"
+    )
+    html = (
+        "<html><body><div class='nav'>中国人大网 首页 人大机构</div>"
+        "<div class='text' id='Zoom'>"
+        f"　　{lead}<br/>　　会议指出，明年经济工作要稳中求进。<br/>　　会议还研究了其他事项。"
+        "</div><div class='xg'>相关文章 吴邦国出席活动</div></body></html>"
+    )
+    client = FakeWebFetch(
+        task_db,
+        {url: article(published.isoformat(), content=extracted, title=f"{title}_中国人大网")},
+        texts={url: html},
+    )
+
+    assert runner(task_db, client).run(task_id).status is TaskStatus.SUCCEEDED
+    assert "http" in client.fetch_modes
+    with task_db() as db:
+        policy = db.scalar(select(Policy))
+        assert policy is not None
+        assert policy.title == title
+        assert policy.content_text.startswith(lead)
+        assert "责任编辑" not in policy.content_text
+        assert "相关文章" not in policy.content_text
+
+
 def test_verified_cn12371_seed_stores_article_container_body_without_navigation(task_db) -> None:
     url = "https://www.12371.cn/2024/12/12/ARTI1734011636857721.shtml"
     title = "中央经济工作会议在北京举行 习近平发表重要讲话"

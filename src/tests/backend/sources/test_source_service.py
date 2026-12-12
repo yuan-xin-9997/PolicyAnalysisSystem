@@ -122,7 +122,7 @@ def test_rule_creation_normalizes_unicode_collections_and_returns_detached_dto(
     [
         {"name": "   "},
         {"history_years": 0},
-        {"history_years": 21},
+        {"history_years": 31},
         {"include_keywords": []},
         {"include_keywords": ["   "]},
         {"discovery": {"rss_urls": [], "channel_urls": []}},

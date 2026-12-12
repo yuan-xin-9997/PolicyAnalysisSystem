@@ -176,12 +176,13 @@ class TaskRunner:
                     clean_body: str | None = None
                     if (
                         candidate.verified_seed
-                        and _is_12371_article(candidate.url)
+                        and _needs_container_rebuild(candidate.url)
                         and isinstance(collector, XinhuaCollector)
                     ):
-                        # 共产党员网把整站导航和侧栏都塞进提取文本，按千字统计的
-                        # 指标会被站点装饰稀释。用原始 HTML 的正文容器重建段落，
-                        # 判定仍用提取文本（电头、来源、发布时间都在其中）。
+                        # 共产党员网/中国人大网把整站导航和侧栏都塞进提取文本，
+                        # 按千字统计的指标会被站点装饰稀释。用原始 HTML 的正文
+                        # 容器重建段落，判定仍用提取文本（电头、来源、发布时间
+                        # 都在其中）。
                         try:
                             nav_html = self._webfetch.fetch_text(candidate.url, mode="http")
                         except (WebFetchClientError, ValueError):
@@ -577,12 +578,17 @@ def _rolling_window(now: datetime, years: int) -> tuple[datetime, datetime]:
     return lower, upper
 
 
-def _is_12371_article(url: str) -> bool:
+# 正文容器重建的站点：这些站点把导航/侧栏混进提取文本，需要按原始 HTML 的
+# 正文容器重建段落（共产党员网 ``#font_area``、中国人大网 ``#Zoom``）。
+_CONTAINER_REBUILD_HOSTS = ("12371.cn", "npc.gov.cn")
+
+
+def _needs_container_rebuild(url: str) -> bool:
     try:
         host = (urlsplit(url).hostname or "").casefold()
     except ValueError:
         return False
-    return host == "12371.cn" or host.endswith(".12371.cn")
+    return any(host == item or host.endswith(f".{item}") for item in _CONTAINER_REBUILD_HOSTS)
 
 
 def _is_people_article(url: str) -> bool:

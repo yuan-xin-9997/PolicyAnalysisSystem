@@ -34,7 +34,7 @@ class TaskRuleSnapshot(_Strict):
     is_active: bool
     source: TaskSourceSnapshot
     category: TaskCategorySnapshot
-    history_years: int = Field(ge=1, le=20)
+    history_years: int = Field(ge=1, le=30)
     include_keywords: list[str] = Field(min_length=1, max_length=64)
     exclude_keywords: list[str] = Field(max_length=64)
     discovery: dict[str, Any]

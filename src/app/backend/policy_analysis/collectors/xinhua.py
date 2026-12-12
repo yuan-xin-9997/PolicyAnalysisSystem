@@ -89,7 +89,9 @@ _CN12371_NAV_LIMIT = 2000
 # uses ``#detail``; People.com.cn uses ``.show_text``/``#rm_txt_zw``. Matching
 # these containers keeps navigation, login prompts, and footers outside the body
 # instead of falling back to every ``<p>`` on the page.
-_ARTICLE_CONTAINER_IDS = frozenset({"detail", "rm_txt_zw", "artibody", "ozoom", "js_content", "font_area"})
+_ARTICLE_CONTAINER_IDS = frozenset(
+    {"detail", "rm_txt_zw", "artibody", "ozoom", "js_content", "font_area", "zoom"}
+)
 _ARTICLE_CONTAINER_CLASSES = frozenset(
     {
         "show_text",
@@ -259,7 +261,7 @@ class XinhuaCollector:
             reason = "VIDEO_ONLY"
         elif not any(keyword in lead for keyword in self.include_keywords):
             reason = "LEAD_NOT_MATCHED"
-        elif not _is_official_source(article.author, normalized_content):
+        elif not _is_official_source(article.author, normalized_content, host):
             reason = "SOURCE_NOT_OFFICIAL"
         elif published_at is None:
             reason = "PUBLISHED_AT_MISSING"
@@ -289,7 +291,11 @@ class XinhuaCollector:
         signalling the caller to fall back to the inline-cleaned flattened
         article text (``Classification.content``).
         """
-        return _clean_content(extract_paragraphs(html))
+        body = extract_paragraphs(html)
+        if not body.strip():
+            # Fallback for containers that separate paragraphs with <br/>.
+            body = extract_paragraphs(html, br_split=True)
+        return _clean_content(body)
 
     def title_from_html(self, html: str) -> str:
         """Return the page ``<title>`` stripped of site decorations.
@@ -397,7 +403,8 @@ def _collapsed(value: str) -> str:
 
 _SITE_TITLE_SUFFIX = re.compile(
     r"\s*[-–—_|｜]{1,2}\s*"
-    r"(?:新华网|新华通讯社|人民网|央视网|中国网络电视台|央视国际|中国经济网|光明网|求是网|中国政府网|共产党员网)"
+    r"(?:新华网|新华通讯社|人民网|央视网|中国网络电视台|央视国际|中国经济网|光明网"
+    r"|求是网|中国政府网|共产党员网|中国人大网)"
     r"\s*$"
 )
 
@@ -543,7 +550,7 @@ class _ParagraphParser(HTMLParser):
     present, it falls back to all ``<p>`` blocks.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, br_split: bool = False) -> None:
         super().__init__(convert_charrefs=True)
         self._all: list[str] = []
         self._groups: list[list[str]] = []
@@ -551,6 +558,10 @@ class _ParagraphParser(HTMLParser):
         self._active: list[int] = []
         self._in_p = False
         self._text: list[str] = []
+        # Old official pages (e.g. npc.gov.cn) separate paragraphs with ``<br/>``
+        # instead of ``<p>``; ``br_split`` reads that layout inside a container.
+        self._br_split = br_split
+        self._loose: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lowered = tag.casefold()
@@ -567,14 +578,19 @@ class _ParagraphParser(HTMLParser):
             self._flush_paragraph()
             self._in_p = True
             self._text = []
-        elif lowered == "br" and self._in_p:
-            # Old headlines separate title lines with ``<BR>`` instead of
-            # spaces; keep a separator so the title stays readable.
-            self._text.append(" ")
+        elif lowered == "br":
+            if self._in_p:
+                # Old headlines separate title lines with ``<BR>`` instead of
+                # spaces; keep a separator so the title stays readable.
+                self._text.append(" ")
+            elif self._br_split and self._active:
+                self._flush_loose()
 
     def handle_data(self, data: str) -> None:
         if self._in_p:
             self._text.append(data)
+        elif self._br_split and self._active:
+            self._loose.append(data)
 
     def handle_endtag(self, tag: str) -> None:
         lowered = tag.casefold()
@@ -582,6 +598,7 @@ class _ParagraphParser(HTMLParser):
             self._flush_paragraph()
         elif lowered in {"div", "article", "td", "table"}:
             self._flush_paragraph()
+            self._flush_loose()
             # Tolerate malformed markup by popping back to the matching open tag.
             for position in range(len(self._open) - 1, -1, -1):
                 open_tag, container_index = self._open[position]
@@ -590,6 +607,14 @@ class _ParagraphParser(HTMLParser):
                     if container_index is not None:
                         self._active.remove(container_index)
                     break
+
+    def _flush_loose(self) -> None:
+        text = " ".join("".join(self._loose).split())
+        self._loose = []
+        if text:
+            self._all.append(text)
+            for index in self._active:
+                self._groups[index].append(text)
 
     def _flush_paragraph(self) -> None:
         if not self._in_p:
@@ -663,7 +688,7 @@ def extract_html_title(html: str) -> str:
     return parser.title()
 
 
-def extract_paragraphs(html: str) -> str:
+def extract_paragraphs(html: str, *, br_split: bool = False) -> str:
     """Extract article body paragraphs from raw HTML as newline-joined text.
 
     Returns ``""`` when no ``<p>`` blocks are found, so callers can fall back to
@@ -672,13 +697,24 @@ def extract_paragraphs(html: str) -> str:
     """
     if not isinstance(html, str) or not html:
         return ""
-    parser = _ParagraphParser()
+    parser = _ParagraphParser(br_split=br_split)
     parser.feed(html)
     parser.close()
     return "\n".join(parser.paragraphs())
 
 
 _OFFICIAL_AUTHORS = frozenset({"新华网", "新华社", "人民网", "人民日报", "人民日报社"})
+# 官方站点本身的页面即使没有「来源：新华社」电头，也属于第一手官方发布。
+_OFFICIAL_HOSTS = (
+    "npc.gov.cn",
+    "gov.cn",
+    "people.com.cn",
+    "news.cn",
+    "xinhuanet.com",
+    "cctv.com",
+    "12371.cn",
+    "qstheory.cn",
+)
 _OFFICIAL_SOURCE_MARKERS = (
     "新华社北京",
     "来源：新华网",
@@ -689,9 +725,16 @@ _OFFICIAL_SOURCE_MARKERS = (
 )
 
 
-def _is_official_source(author: str, content: str) -> bool:
-    return author.strip() in _OFFICIAL_AUTHORS or any(
-        marker in content for marker in _OFFICIAL_SOURCE_MARKERS
+def _is_official_host(host: str) -> bool:
+    normalized = host.casefold()
+    return any(normalized == item or normalized.endswith(f".{item}") for item in _OFFICIAL_HOSTS)
+
+
+def _is_official_source(author: str, content: str, host: str = "") -> bool:
+    return (
+        author.strip() in _OFFICIAL_AUTHORS
+        or any(marker in content for marker in _OFFICIAL_SOURCE_MARKERS)
+        or _is_official_host(host)
     )
 
 

@@ -538,6 +538,43 @@ def test_cewc_and_cewc_archive_scenarios_share_one_series_category() -> None:
     assert seed_bootstrap.CEWC_ARCHIVE_SPEC.requires_url_date is False
 
 
+def test_cewc_npc_archive_manifest_covers_2005_to_2011_except_2009() -> None:
+    entries = load_seed_manifest(spec=seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC)
+
+    years = [entry.expected_published_date.year for entry in entries]
+    assert years == [2005, 2006, 2007, 2008, 2010, 2011]
+    assert all(entry.is_verified for entry in entries)
+    assert all(entry.expected_title.startswith("中央经济工作会议") for entry in entries)
+    assert {urlsplit(entry.url).hostname for entry in entries} == {"www.npc.gov.cn"}
+
+
+def test_cewc_npc_archive_allows_plain_http_for_an_https_only_publisher(
+    tmp_path: Path,
+) -> None:
+    # 中国人大网没有 TLS 端口，历史存档只能以 http 保存；默认场景仍只接受 https。
+    assert seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC.allow_http is True
+    assert all(
+        entry.url.startswith("http://")
+        for entry in load_seed_manifest(spec=seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC)
+    )
+
+    payload = [
+        manifest_entry(
+            url="http://www.news.cn/politics/leaders/20241212/c_1.htm",
+            expected_published_date="2024-12-12",
+        )
+    ]
+    with pytest.raises(SeedManifestError):
+        load_seed_manifest(write_manifest(tmp_path / "manifest.json", payload))
+
+
+def test_cewc_npc_archive_shares_the_cewc_series_category() -> None:
+    assert seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC.category_code == seed_bootstrap.CEWC_SPEC.category_code
+    assert seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC.category_name == seed_bootstrap.CEWC_SPEC.category_name
+    assert seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC.source_name == "中国人大网"
+    assert seed_bootstrap.CEWC_NPC_ARCHIVE_SPEC.requires_url_date is False
+
+
 def test_cewc_current_manifest_pins_the_latest_two_communiques() -> None:
     entries = load_seed_manifest(spec=seed_bootstrap.CEWC_SPEC)
 

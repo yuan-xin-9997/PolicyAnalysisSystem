@@ -25,6 +25,7 @@ from policy_analysis.policies.service import PolicyService
 from policy_analysis.sources.bootstrap import (
     _DEFAULT_ALLOWED_DOMAINS,
     CEWC_ARCHIVE_SPEC,
+    CEWC_NPC_ARCHIVE_SPEC,
     CEWC_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,
     FINANCE_COUNCIL_SPEC,
@@ -215,7 +216,7 @@ def test_default_first_startup_migrates_to_head_and_supports_long_chinese_search
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0013"
+            assert database.execute(select_version()).scalar_one() == "0014"
 
     assert database_path.is_file()
     assert not unrelated_database.exists()
@@ -247,6 +248,7 @@ def test_default_startup_bootstraps_all_default_scenarios(
             "中央政治局会议",
             "中央政治局会议（人民网存档）",
             "中央经济工作会议",
+            "中央经济工作会议（人大网历史存档）",
             "中央经济工作会议（历年通稿存档）",
             "中央财经委员会会议",
             "国务院常务会议",
@@ -298,6 +300,10 @@ def test_default_startup_bootstraps_all_default_scenarios(
                 select(CollectionRule).where(CollectionRule.name == "中央经济工作会议（历年通稿存档）")
             )
             cewc_archive_source = database.scalar(select(Source).where(Source.code == "cewc_archive_12371"))
+            cewc_npc_rule = database.scalar(
+                select(CollectionRule).where(CollectionRule.name == "中央经济工作会议（人大网历史存档）")
+            )
+            cewc_npc_source = database.scalar(select(Source).where(Source.code == "cewc_archive_npc"))
             plenum_source = database.scalar(select(Source).where(Source.code == "people"))
             archive_source = database.scalar(select(Source).where(Source.code == "official_plenum_archive"))
             assert cewc_category is not None
@@ -402,9 +408,18 @@ def test_default_startup_bootstraps_all_default_scenarios(
             assert database.scalar(
                 select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == cewc_archive_rule.id)
             ) == len(load_seed_manifest(spec=CEWC_ARCHIVE_SPEC))
+            assert cewc_npc_rule is not None
+            assert cewc_npc_source is not None
+            assert cewc_npc_rule.category_id == cewc_category.id
+            assert cewc_npc_rule.history_years == 25
+            assert cewc_npc_rule.trigger_mode == "manual"
+            assert cewc_npc_source.name == "中国人大网"
+            assert database.scalar(
+                select(func.count()).select_from(SeedUrl).where(SeedUrl.rule_id == cewc_npc_rule.id)
+            ) == len(load_seed_manifest(spec=CEWC_NPC_ARCHIVE_SPEC))
 
     with _test_client(app), app.state.database_sessions() as database:
-        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 9
+        assert database.scalar(select(func.count()).select_from(CollectionRule)) == 10
 
 
 def test_csrc_manifest_contains_target_article_and_ten_year_history() -> None:
@@ -449,6 +464,7 @@ def test_bootstrap_merges_default_domains_into_existing_source(
         "central_plenum_official_archive",
         "cewc",
         "cewc_official_archive",
+        "cewc_npc_archive",
     }
     with database_sessions() as database:
         source = database.scalar(select(Source).where(Source.code == "xinhua"))
@@ -530,7 +546,7 @@ def test_runtime_migration_serializes_concurrent_upgrades_of_same_database(tmp_p
     engine = build_engine(database_path)
     try:
         with engine.connect() as connection:
-            assert connection.execute(select_version()).scalar_one() == "0013"
+            assert connection.execute(select_version()).scalar_one() == "0014"
     finally:
         engine.dispose()
 
@@ -587,7 +603,7 @@ def test_default_startup_upgrades_existing_0002_and_rebuilds_policy_fts(
         assert response.status_code == 200
         assert [item["id"] for item in response.json()["items"]] == [policy_id]
         with app.state.database_sessions() as database:
-            assert database.execute(select_version()).scalar_one() == "0013"
+            assert database.execute(select_version()).scalar_one() == "0014"
 
 
 def test_default_startup_stops_on_sanitized_migration_failure(

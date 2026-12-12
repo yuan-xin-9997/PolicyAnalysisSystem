@@ -41,7 +41,14 @@ def _load_fixture(name: str) -> ExtractedArticle:
 
 def _collector(*, minimum_content_chars: int = 80) -> XinhuaCollector:
     return XinhuaCollector(
-        allowed_domains={"news.cn", "www.news.cn", "xinhuanet.com", "www.xinhuanet.com"},
+        allowed_domains={
+            "news.cn",
+            "www.news.cn",
+            "xinhuanet.com",
+            "www.xinhuanet.com",
+            "chinanews.com",
+            "www.chinanews.com",
+        },
         include_keywords=INCLUDE,
         exclude_keywords=("视频",),
         minimum_content_chars=minimum_content_chars,
@@ -272,7 +279,7 @@ def test_link_discovery_handles_relative_absolute_and_dirty_items_without_leakin
         ),
         (
             "SOURCE_NOT_OFFICIAL",
-            "https://www.news.cn/20260730/a.html",
+            "https://www.chinanews.com/20260730/a.html",
             _article(
                 content="中共中央政治局召开会议。" + ("会议研究有关工作。" * 20),
                 author="",
@@ -358,7 +365,7 @@ def test_classification_rejection_reasons_are_stable_and_keep_context(
         ),
         pytest.param(
             "SOURCE_NOT_OFFICIAL",
-            "https://www.news.cn/politics/a.html",
+            "https://www.chinanews.com/politics/a.html",
             _article(
                 content="中共中央政治局召开会议。" + ("会议内容。" * 20),
                 author="",
@@ -749,6 +756,55 @@ def test_clean_strips_people_login_toolbar_and_footer_from_flat_body() -> None:
 def test_extract_paragraphs_returns_empty_when_no_p_blocks() -> None:
     assert extract_paragraphs("<html><body><div>无段落</div></body></html>") == ""
     assert extract_paragraphs("") == ""
+
+
+def test_extract_paragraphs_br_split_reads_br_separated_container() -> None:
+    html = (
+        "<html><body>"
+        '<div class="nav">导航文本<br/>不应被收录</div>'
+        '<div class="text" id="Zoom">'
+        "　　第一段政策正文。<br/>"
+        "　　第二段政策正文。<br/>"
+        "　　第三段政策正文。"
+        "</div></body></html>"
+    )
+
+    assert extract_paragraphs(html) == ""
+    assert extract_paragraphs(html, br_split=True) == ("第一段政策正文。\n第二段政策正文。\n第三段政策正文。")
+
+
+def test_paragraph_body_falls_back_to_br_layout_only_when_no_p_blocks() -> None:
+    collector = _collector()
+    br_only = '<div id="Zoom">　　第一段正文。<br/>　　第二段正文。</div>'
+    with_p = '<div id="Zoom"><p>第一段正文。</p><p>第二段正文。</p></div>'
+
+    assert collector.paragraph_body(br_only) == "第一段正文。\n第二段正文。"
+    assert collector.paragraph_body(with_p) == "第一段正文。\n第二段正文。"
+
+
+def test_classify_accepts_official_host_without_source_markers() -> None:
+    collector = XinhuaCollector(
+        allowed_domains={"npc.gov.cn", "www.npc.gov.cn"},
+        include_keywords=INCLUDE,
+        exclude_keywords=("视频",),
+        minimum_content_chars=80,
+    )
+    article = _article(
+        content="中共中央政治局召开会议。" + ("会议研究了经济工作。" * 10),
+        author="",
+        published_hint="2026-07-30T14:00:00+08:00",
+    )
+
+    result = collector.classify(
+        "https://www.npc.gov.cn/2026-07/30/content_1.htm", article, datetime(2026, 1, 1, tzinfo=UTC)
+    )
+
+    assert result.accepted is True
+    assert result.reason_code == "ACCEPTED"
+
+
+def test_strip_site_suffix_removes_npc_decorations() -> None:
+    assert strip_site_suffix("中央经济工作会议在北京召开_中国人大网") == "中央经济工作会议在北京召开"
 
 
 def test_clean_strips_real_double_arrow_header_with_spaced_timestamp() -> None:

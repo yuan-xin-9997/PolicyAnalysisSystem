@@ -70,7 +70,7 @@ class CollectionRule(Base):
     __tablename__ = "collection_rules"
     __table_args__ = (
         CheckConstraint(
-            "history_years BETWEEN 1 AND 20",
+            "history_years BETWEEN 1 AND 30",
             name="ck_collection_rules_history_years",
         ),
         CheckConstraint(

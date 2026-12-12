@@ -46,6 +46,7 @@ _ALLOWED_BASE_DOMAINS = frozenset(
         "www.ccphistory.org.cn",
         "www.jjckb.cn",
         "www.moe.gov.cn",
+        "npc.gov.cn",
         "www.gov.cn",
         "www.spp.gov.cn",
         "www.wzdj.gov.cn",
@@ -110,6 +111,9 @@ class ScenarioSpec:
     adapter_type: str = _DEFAULT_SOURCE_ADAPTER
     allowed_domains: tuple[str, ...] = tuple(_DEFAULT_ALLOWED_DOMAINS)
     requires_url_date: bool = True
+    # 少数官方站点（如中国人大网）只有 http 端口、无 TLS，历史存档种子只能以
+    # http 保存；默认仍严格要求 https，仅对该场景显式放开。
+    allow_http: bool = False
     trigger_mode: str = "manual"
     cron_expression: str | None = None
     schedule_enabled: bool = False
@@ -219,6 +223,32 @@ CEWC_ARCHIVE_SPEC = ScenarioSpec(
     source_base_url="https://www.12371.cn/special/lczyjjgzhy/",
     allowed_domains=("www.12371.cn", "news.12371.cn"),
     requires_url_date=False,
+    discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
+)
+
+CEWC_NPC_ARCHIVE_SPEC = ScenarioSpec(
+    key="cewc_npc_archive",
+    resource_name="npc_cewc_archive_seed_urls.json",
+    category_code="central_economic_work_conference",
+    category_name="中央经济工作会议",
+    category_description="中国人大网历年中央经济工作会议通稿存档（2005–2011）",
+    rule_name="中央经济工作会议（人大网历史存档）",
+    include_keywords=("中央经济工作会议",),
+    # 共产党网存档从 2012 年起，2011 年及更早只能取中国人大网的历史页面，
+    # 否则「去年同期」基线在 2012 年之前全部缺失；2005 年的通稿需要 21 年
+    # 以上的回溯窗口，留出余量取 25 年。
+    history_years=25,
+    earliest_date=date(2005, 1, 1),
+    latest_date=date(2011, 12, 31),
+    title_must_contain=("中央经济工作会议",),
+    source_code="cewc_archive_npc",
+    source_name="中国人大网",
+    source_organization="全国人大信息中心（npc.gov.cn）",
+    source_base_url="http://www.npc.gov.cn/",
+    allowed_domains=("www.npc.gov.cn", "npc.gov.cn"),
+    requires_url_date=False,
+    # 中国人大网只有 http 端口（https 握手失败），历史存档种子只能以 http 保存。
+    allow_http=True,
     discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
 )
 
@@ -348,6 +378,7 @@ DEFAULT_SCENARIOS: tuple[ScenarioSpec, ...] = (
     FINANCE_COUNCIL_SPEC,
     CEWC_SPEC,
     CEWC_ARCHIVE_SPEC,
+    CEWC_NPC_ARCHIVE_SPEC,
     STATE_COUNCIL_EXECUTIVE_SPEC,
     CSRC_PARTY_COMMITTEE_SPEC,
     PLENUM_PEOPLE_SPEC,
@@ -558,7 +589,7 @@ def _validate_entries(entries: list[SeedUrlImport], spec: ScenarioSpec) -> None:
     canonical_urls: set[str] = set()
     keys: list[tuple[date, str]] = []
     for entry in entries:
-        canonical = _validate_url(entry.url)
+        canonical = _validate_url(entry.url, allow_http=spec.allow_http)
         if entry.url in urls or canonical in canonical_urls:
             raise ValueError("duplicate URL")
         urls.add(entry.url)
@@ -578,18 +609,19 @@ def _validate_entries(entries: list[SeedUrlImport], spec: ScenarioSpec) -> None:
         raise ValueError("manifest is not sorted")
 
 
-def _validate_url(url: str) -> str:
+def _validate_url(url: str, *, allow_http: bool = False) -> str:
     parsed = urlsplit(url)
     host = normalized_http_hostname(url)
+    allowed_schemes = {"https", "http"} if allow_http else {"https"}
     if (
-        parsed.scheme != "https"
+        parsed.scheme not in allowed_schemes
         or not _host_allowed(host)
         or parsed.port is not None
         or parsed.query
         or parsed.fragment
     ):
         raise ValueError("invalid manifest URL")
-    canonical = urlunsplit(("https", host, parsed.path or "/", "", ""))
+    canonical = urlunsplit((parsed.scheme, host, parsed.path or "/", "", ""))
     if canonical != url:
         raise ValueError("manifest URL is not canonical")
     return canonical

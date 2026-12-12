@@ -213,7 +213,7 @@ async function saveRule(): Promise<void> {
     </label>
     <label>
       历史窗口
-      <input v-model.number="form.historyYears" name="history_years" type="number" min="1" max="20" />
+      <input v-model.number="form.historyYears" name="history_years" type="number" min="1" max="30" />
     </label>
     <label class="checkbox-line">
       <input v-model="form.isActive" name="is_active" type="checkbox" />

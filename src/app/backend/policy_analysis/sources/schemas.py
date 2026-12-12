@@ -71,7 +71,7 @@ class CollectionRuleCreate(StrictModel):
     category_name: TrimmedName | None = None
     include_keywords: list[Keyword] = Field(min_length=1, max_length=64)
     exclude_keywords: list[Keyword] = Field(default_factory=list, max_length=64)
-    history_years: int = Field(default=5, ge=1, le=20)
+    history_years: int = Field(default=5, ge=1, le=30)
     discovery: DiscoveryConfig
     is_active: bool = True
     trigger_mode: Literal["manual", "schedule"] = "manual"
@@ -97,7 +97,7 @@ class CollectionRuleUpdate(StrictModel):
     category_name: TrimmedName | None = None
     include_keywords: list[Keyword] | None = Field(default=None, min_length=1, max_length=64)
     exclude_keywords: list[Keyword] | None = Field(default=None, max_length=64)
-    history_years: int | None = Field(default=None, ge=1, le=20)
+    history_years: int | None = Field(default=None, ge=1, le=30)
     discovery: DiscoveryConfig | None = None
     is_active: bool | None = None
     trigger_mode: Literal["manual", "schedule"] | None = None
