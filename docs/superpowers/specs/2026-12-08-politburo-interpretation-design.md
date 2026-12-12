@@ -106,6 +106,7 @@ policies(政治会议类别)
 | 判断可验证 | 缺 `claim`/`verify_indicator`/`falsified_if`；`verify_by` 非法、距今天数 < 14 或 > 730 | 剔除该条判断，记录原因 |
 | 置信度校准 | 条目 ≥ 4 且 `high` 占比 > 50% | 把部分非事实条目的置信度下调 |
 | 迁移跨年引文 | `rotations[].evidence[].quote` 不在窗口内任何一年原文，或有效引文少于两条 / 只覆盖一年 | 删除对不上的引文；不足两条的标 `risk=evidence_thin`，`high` 降 `medium`；缺 `domain` 的条目整条丢弃 |
+| 引文对题 | 条目的全部引文都不含该领域取向词（脚本词表） | 标 `risk=quote_off_topic`，`high` 降 `medium`；引文逐字存在但与论点无关时不放行 |
 
 判断台账的写入是**一次性**的：`claim`、`confidence`、`verify_indicator`、`verify_by`、`falsified_if` 写入后不再提供更新入口；回看只能写 `outcome`、`reviewed_at`、`reviewed_by`、`review_note`，且第二次回看会被拒绝（409）。逾期未回看的条目在统计里单列，命中率按置信度分组，用于检验「高置信度是否真的更准」。
 

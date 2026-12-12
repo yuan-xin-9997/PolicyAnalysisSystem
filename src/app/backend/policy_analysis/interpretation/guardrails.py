@@ -179,7 +179,27 @@ def _verify_entry(
         report.violations.append(f"{bucket}.{label}: 引文无法在原文中逐字定位，事实标签降为推断")
 
 
-def _verify_rotations(payload: dict[str, Any], sources: dict[str, str], report: GuardReport) -> None:
+def _rotation_terms(rotation: dict[str, Any] | None) -> dict[str, set[str]]:
+    """Terms that prove a quote is about the domain a rotation claims."""
+    terms: dict[str, set[str]] = {}
+    for candidate in (rotation or {}).get("candidates") or []:
+        domain = str(candidate.get("domain") or "")
+        if not domain:
+            continue
+        bucket = terms.setdefault(domain, set())
+        for item in (candidate.get("evidence_previous") or []) + (candidate.get("evidence_current") or []):
+            term = str(item.get("term") or "").strip()
+            if term:
+                bucket.add(term)
+    return terms
+
+
+def _verify_rotations(
+    payload: dict[str, Any],
+    sources: dict[str, str],
+    report: GuardReport,
+    rotation_terms: dict[str, set[str]] | None = None,
+) -> None:
     """Rotations are checked harder: both years must be quotable or the claim thins out."""
     rotations = payload.get("rotations")
     if not isinstance(rotations, list):
@@ -220,6 +240,20 @@ def _verify_rotations(payload: dict[str, Any], sources: dict[str, str], report: 
             )
         if rotation.get("confidence") not in CONFIDENCES:
             rotation["confidence"] = "low"
+        terms = (rotation_terms or {}).get(str(rotation.get("domain") or ""), set())
+        if (
+            terms
+            and evidence
+            and not any(any(term in str(item.get("quote") or "") for term in terms) for item in evidence)
+        ):
+            # Verbatim but not about this domain: the quote exists, it just does
+            # not carry the stance the entry claims.
+            rotation["risk"] = "quote_off_topic"
+            if rotation.get("confidence") == "high":
+                rotation["confidence"] = "medium"
+            report.violations.append(
+                f"rotations[{index}]: 引文与 {rotation.get('domain')} 的取向词表无交集，已标记为引文不对题"
+            )
         kept.append(rotation)
     payload["rotations"] = kept
 
@@ -231,6 +265,7 @@ def apply_guardrails(
     lexicon: Lexicon,
     today: date | None = None,
     meeting_date: date | None = None,
+    rotation: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], GuardReport]:
     report = GuardReport()
     sources = _quote_sources({}, texts)
@@ -256,7 +291,7 @@ def apply_guardrails(
         _verify_entry(section, "sections", sources, report, label=section.get("key", "?"))
     for entry in payload.get("institutional", []):
         _verify_entry(entry, "institutional", sources, report, label=str(entry.get("text", ""))[:24])
-    _verify_rotations(payload, sources, report)
+    _verify_rotations(payload, sources, report, _rotation_terms(rotation))
 
     # --- pitfall 1: competing hypotheses ----------------------------------
     for reading in payload.get("readings", []):

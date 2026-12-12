@@ -330,3 +330,39 @@ def test_rotation_without_domain_is_dropped() -> None:
 
     assert result["rotations"] == []
     assert report.violations
+
+
+def test_rotation_quotes_must_be_about_the_domain() -> None:
+    payload = base_payload(
+        rotations=[
+            {
+                "domain": "capital_market",
+                "from": "为募资服务",
+                "to": "为稳定服务",
+                "mechanism": "一级市场交给国资，二级市场改为稳波动。",
+                "evidence": [
+                    {"year": 2026, "quote": "完善资本市场稳市机制"},
+                    {"year": 2025, "quote": "加大逆周期和跨周期调节力度"},
+                ],
+                "winners": "社保与险资",
+                "losers": "靠 IPO 抽血的发行主体",
+                "signal": "看社保、险资权益投资比例调整文件",
+                "confidence": "high",
+            }
+        ]
+    )
+    rotation = {
+        "candidates": [
+            {
+                "domain": "capital_market",
+                "evidence_previous": [{"term": "IPO 注册", "year": 2025}],
+                "evidence_current": [{"term": "交易所做市", "year": 2026}],
+            }
+        ]
+    }
+    result, report = apply_guardrails(payload, texts=TEXTS, lexicon=LEXICON, today=TODAY, rotation=rotation)
+
+    entry = result["rotations"][0]
+    assert entry["risk"] == "quote_off_topic"
+    assert entry["confidence"] == "medium"
+    assert any("取向词表无交集" in item for item in report.violations)

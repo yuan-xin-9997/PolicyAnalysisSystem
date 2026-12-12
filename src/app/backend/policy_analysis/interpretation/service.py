@@ -283,6 +283,7 @@ class InterpretationService:
                     lexicon=lexicon,
                     today=self._now().date(),
                     meeting_date=current.occurred_on,
+                    rotation=diff.get("rotation"),
                 )
                 narrative = guarded
                 guard = report.as_dict()
