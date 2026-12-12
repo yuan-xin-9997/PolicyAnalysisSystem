@@ -21,6 +21,21 @@ def test_wire_prefix_and_subtitle_share_one_meeting_signature() -> None:
     assert policy_event_signature(alert) == ("meeting", "中共中央政治局召开会议")
 
 
+def test_headline_leading_with_the_speaker_shares_the_communique_signature() -> None:
+    communique = "中央经济工作会议在北京举行 习近平发表重要讲话"
+    reposted = "习近平出席中央经济工作会议并发表重要讲话"
+
+    assert policy_event_signature(reposted) == policy_event_signature(communique)
+    assert policy_event_signature(communique) == ("meeting", "中央经济工作会议")
+
+
+def test_speaker_prefix_does_not_collapse_two_different_meetings() -> None:
+    politburo = "习近平主持中共中央政治局会议"
+    cewc = "习近平出席中央经济工作会议并发表重要讲话"
+
+    assert policy_event_signature(politburo) != policy_event_signature(cewc)
+
+
 def test_document_full_text_and_summary_share_one_subject() -> None:
     full = "受权发布丨中共中央 国务院关于发展新质生产力的意见"
     summary = "中共中央、国务院印发《关于发展新质生产力的意见》"

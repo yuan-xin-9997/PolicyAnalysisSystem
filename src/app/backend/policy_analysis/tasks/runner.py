@@ -18,6 +18,7 @@ from policy_analysis.collectors.csrc import CsrcCollector
 from policy_analysis.collectors.encoding import has_corrupted_text
 from policy_analysis.collectors.plenum import classify_packaged_plenum
 from policy_analysis.collectors.xinhua import XinhuaCollector, strip_site_suffix
+from policy_analysis.policies.communique import secondary_coverage_reason
 from policy_analysis.policies.schemas import PolicyWrite
 from policy_analysis.policies.service import PolicyService, PolicyWriteError
 from policy_analysis.sources.bootstrap import (
@@ -243,6 +244,32 @@ class TaskRunner:
                             self._aware_now(),
                             reason_code=classification.reason_code,
                             reason_message="候选文章未通过采集判定。",
+                        )
+                        productive = True
+                        continue
+                    coverage = secondary_coverage_reason(
+                        rule.category.code,
+                        rule.category.name,
+                        classification.title,
+                        classification.content,
+                    )
+                    if coverage is not None:
+                        # A side story carries the meeting name and is long enough
+                        # to pass the byte gate, so it survives collection and then
+                        # pollutes the list and the baseline history. Refuse it here
+                        # rather than only inside the interpretation layer.
+                        self._repository.finish_item(
+                            item_id,
+                            TaskItemStatus.FILTERED,
+                            self._aware_now(),
+                            reason_code="NOT_COMMUNIQUE",
+                            reason_message=coverage,
+                        )
+                        self._repository.add_log(
+                            task_id,
+                            "warning",
+                            coverage,
+                            {"reason_code": "NOT_COMMUNIQUE", "candidate_url": candidate.canonical_url},
                         )
                         productive = True
                         continue

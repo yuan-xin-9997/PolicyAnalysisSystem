@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from policy_analysis.policies import communique as policies_communique
 from policy_analysis.policies.models import Policy
 from policy_analysis.sources.models import PolicyCategory
 
@@ -33,13 +34,10 @@ SERIES_LABELS = {
     POLITBURO_SERIES: "中共中央政治局会议",
     CEWC_SERIES: "中央经济工作会议",
 }
-# A CEWC category can also collect photo captions and short briefs published the
-# same day; they are not communiques and must not become interpretation baselines.
-MIN_CEWC_COMMUNIQUE_HAN = 600
-# Coverage pieces published alongside the communique ("与会同志谈…", "侧记") are
-# filed under the same category and are long enough to pass the length filter,
-# but they are reporting about the meeting rather than the meeting record.
-CEWC_SECONDARY_TITLE_MARKERS = ("与会同志", "侧记", "述评", "评论", "专访", "反响", "热议", "学习贯彻")
+# Communiqué rules live in one place: the collector refuses these pieces, and the
+# interpretation layer keeps refusing them for rows collected before that gate.
+MIN_CEWC_COMMUNIQUE_HAN = policies_communique.MIN_CEWC_COMMUNIQUE_HAN
+CEWC_SECONDARY_TITLE_MARKERS = policies_communique.CEWC_SECONDARY_TITLE_MARKERS
 REGULAR_MONTHS = (4, 7, 12)
 
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")

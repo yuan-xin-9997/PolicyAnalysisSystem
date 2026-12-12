@@ -47,6 +47,14 @@ _DOCUMENT_MARKERS = (
     "发布",
 )
 _MEETING_MARKERS = ("会议", "全会")
+# A communiqué headline may start with the person and the verb instead of the
+# meeting name ("习近平出席中央经济工作会议并发表重要讲话"), while the wire copy
+# of the same meeting leads with the meeting ("中央经济工作会议在北京举行…").
+# Slicing at the first meeting marker alone keeps the leading clause, so the two
+# dispatches never share an identity and the duplicate stays in the list.
+_LEADING_ACTOR_VERB = re.compile(
+    r"^.{0,14}?(?:出席|主持召开|主持会议|主持|发表重要讲话|发表讲话|作出重要指示|听取|部署|强调|指出)"
+)
 
 _MEETING_DATE = re.compile(
     r"(?:(20\d{2})年)?(\d{1,2})月(\d{1,2})日"
@@ -98,7 +106,11 @@ def policy_event_signature(title: str) -> tuple[str, str]:
     meeting_positions = [text.find(marker) for marker in _MEETING_MARKERS if text.find(marker) >= 0]
     if meeting_positions:
         position = min(meeting_positions)
-        return ("meeting", normalized_text(text[: position + 2]))
+        head = text[: position + 2]
+        stripped = _LEADING_ACTOR_VERB.sub("", head)
+        if len(normalized_text(stripped)) >= 6:
+            head = stripped
+        return ("meeting", normalized_text(head))
 
     subject = _document_subject(text)
     if subject is not None:

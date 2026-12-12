@@ -617,6 +617,30 @@ def test_runner_marks_cross_url_same_content_duplicate(task_db) -> None:
         ] == ["stored", "duplicate"]
 
 
+def test_runner_filters_side_story_even_when_it_arrives_as_a_verified_seed(task_db) -> None:
+    url = "https://www.news.cn/20260730/side.html"
+    title = "中央政治局会议侧记：会场内外的三个细节"
+    task_id, _ = catalog(task_db, seed_urls=[(url, True, title, date(2026, 7, 30))])
+    side = article(
+        "2026-07-30",
+        title=title,
+        content="新华社北京7月30日电 中央政治局会议侧记。" + "与会者表示。" * 40,
+    )
+    client = FakeWebFetch(task_db, {url: side})
+
+    result = runner(task_db, client).run(task_id)
+
+    assert result.status is TaskStatus.SUCCEEDED
+    with task_db() as db:
+        item = db.scalar(select(CrawlTaskItem).where(CrawlTaskItem.task_id == task_id))
+        assert item is not None
+        assert (item.status, item.reason_code) == ("filtered", "NOT_COMMUNIQUE")
+        assert db.scalar(select(func.count()).select_from(Policy)) == 0
+        log = db.scalar(select(CrawlTaskLog).where(CrawlTaskLog.task_id == task_id))
+        assert log is not None
+        assert "不是会议通稿" in log.message
+
+
 def test_policy_and_item_completion_are_atomic_on_item_update_failure(task_db) -> None:
     url = "https://www.news.cn/20260730/atomic.html"
     task_id, _ = catalog(task_db, seed_urls=[])

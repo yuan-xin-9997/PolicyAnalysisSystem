@@ -1042,6 +1042,50 @@ def test_same_source_same_meeting_merges_richer_dispatch(
         assert revisions[0].content_text == "第一版正文。"
 
 
+def test_same_meeting_led_by_the_speaker_merges_into_one_row(
+    migrated_database: tuple[Engine, sessionmaker[Session], Path],
+) -> None:
+    """A dispatch that opens with the speaker is the same event as the wire copy.
+
+    The 2026 CEWC was stored four times: the communiqué, a photo caption and two
+    side stories. The speaker-led headline never matched the communiqué's
+    identity, so this asserts the two headline shapes collapse to one row.
+    """
+
+    _engine, sessions, _database_path = migrated_database
+    xinhua_id = _add_source(sessions, "xinhua", "新华网", "新华社", "https://www.news.cn/", ["news.cn"])
+    meeting_id, add_item = _build_meeting_catalog(sessions, xinhua_id)
+    published = datetime(2021, 8, 17, 10, tzinfo=SHANGHAI)
+    body = "新华社北京8月17日电 中央财经委员会第十次会议8月17日召开，研究扎实促进共同富裕问题。"
+    communique = article_record(
+        xinhua_id,
+        meeting_id,
+        title="中央财经委员会第十次会议召开",
+        canonical_url="https://www.news.cn/politics/leaders/2021-08/17/communique.htm",
+        published_at=published,
+        content_text=body,
+    )
+    speaker_led = article_record(
+        xinhua_id,
+        meeting_id,
+        title="习近平主持召开中央财经委员会第十次会议",
+        canonical_url="https://www.news.cn/politics/leaders/2021-08/17/speaker.htm",
+        published_at=published,
+        content_text=body,
+    )
+
+    service = PolicyService(sessions)
+    first = service.upsert(communique, task_item_id=add_item(str(communique.canonical_url), ""))
+    second = service.upsert(speaker_led, task_item_id=add_item(str(speaker_led.canonical_url), ""))
+
+    assert first.outcome == "stored"
+    assert second.outcome in {"duplicate", "updated"}
+    assert second.policy_id == first.policy_id
+    with sessions() as database:
+        assert database.scalar(select(func.count()).select_from(Policy)) == 1
+        assert database.scalar(select(func.count()).select_from(PolicyRevision)) == 0
+
+
 def test_meeting_alert_and_full_report_merge_by_occurrence_date(
     migrated_database: tuple[Engine, sessionmaker[Session], Path],
 ) -> None:

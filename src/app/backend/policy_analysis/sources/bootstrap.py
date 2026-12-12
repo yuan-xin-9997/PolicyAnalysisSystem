@@ -23,6 +23,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from policy_analysis.policies.communique import CEWC_SECONDARY_TITLE_MARKERS
 from policy_analysis.sources.models import CollectionRule, PolicyCategory, Source
 from policy_analysis.sources.schemas import SeedImportResult, SeedUrlImport
 from policy_analysis.sources.service import SourceService
@@ -81,6 +82,9 @@ _DEFAULT_ALLOWED_DOMAINS = [
     "cctv.com",
 ]
 _DEFAULT_EXCLUDE_KEYWORDS = ["视频"]
+# CEWC coverage pieces share the meeting name in the title; excluding them at
+# discovery keeps the collector from spending a fetch on a page it would refuse.
+_CEWC_EXCLUDE_KEYWORDS = list(dict.fromkeys([*_DEFAULT_EXCLUDE_KEYWORDS, *CEWC_SECONDARY_TITLE_MARKERS]))
 _DEFAULT_DISCOVERY = {
     "rss_urls": ["https://www.news.cn/rss/politics.xml"],
     "channel_urls": ["https://www.news.cn/politics/leaders/index.htm"],
@@ -117,6 +121,7 @@ class ScenarioSpec:
     trigger_mode: str = "manual"
     cron_expression: str | None = None
     schedule_enabled: bool = False
+    exclude_keywords: tuple[str, ...] = tuple(_DEFAULT_EXCLUDE_KEYWORDS)
 
 
 POLITBURO_SPEC = ScenarioSpec(
@@ -201,6 +206,8 @@ CEWC_SPEC = ScenarioSpec(
         "rss_urls": [],
         "channel_urls": ["https://www.news.cn/politics/leaders/index.htm"],
     },
+    # 侧记、评论、图集同样以「中央经济工作会议」入题，只有通稿要入库。
+    exclude_keywords=tuple(_CEWC_EXCLUDE_KEYWORDS),
 )
 
 CEWC_ARCHIVE_SPEC = ScenarioSpec(
@@ -224,6 +231,7 @@ CEWC_ARCHIVE_SPEC = ScenarioSpec(
     allowed_domains=("www.12371.cn", "news.12371.cn"),
     requires_url_date=False,
     discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
+    exclude_keywords=tuple(_CEWC_EXCLUDE_KEYWORDS),
 )
 
 CEWC_NPC_ARCHIVE_SPEC = ScenarioSpec(
@@ -250,6 +258,7 @@ CEWC_NPC_ARCHIVE_SPEC = ScenarioSpec(
     # 中国人大网只有 http 端口（https 握手失败），历史存档种子只能以 http 保存。
     allow_http=True,
     discovery={"rss_urls": [], "channel_urls": [], "seed_only": True},
+    exclude_keywords=tuple(_CEWC_EXCLUDE_KEYWORDS),
 )
 
 STATE_COUNCIL_EXECUTIVE_SPEC = ScenarioSpec(
@@ -514,6 +523,25 @@ def _merge_allowed_domains(source: Source, domains: tuple[str, ...]) -> None:
         source.allowed_domains_json = _encode_json(merged)
 
 
+def _merge_exclude_keywords(rule: CollectionRule, keywords: tuple[str, ...]) -> None:
+    """Add packaged exclusion keywords to a rule that predates them.
+
+    Rules created before the CEWC exclusion list only carried ``视频``, so a
+    re-scan kept fetching side stories. The merge is additive: keywords an
+    operator added by hand stay in place.
+    """
+
+    try:
+        stored = json.loads(rule.exclude_keywords_json)
+    except (TypeError, json.JSONDecodeError):
+        return
+    if not isinstance(stored, list) or any(not isinstance(item, str) for item in stored):
+        return
+    merged = list(dict.fromkeys([*stored, *keywords]))
+    if merged != stored:
+        rule.exclude_keywords_json = _encode_json(merged)
+
+
 def _ensure_rule(
     session: Session, source: Source, category: PolicyCategory, spec: ScenarioSpec
 ) -> CollectionRule:
@@ -529,7 +557,7 @@ def _ensure_rule(
             category=category,
             name=spec.rule_name,
             include_keywords_json=_encode_json(list(spec.include_keywords)),
-            exclude_keywords_json=_encode_json(_DEFAULT_EXCLUDE_KEYWORDS),
+            exclude_keywords_json=_encode_json(list(spec.exclude_keywords)),
             history_years=spec.history_years,
             discovery_config_json=_encode_json(
                 spec.discovery if spec.discovery is not None else _DEFAULT_DISCOVERY
@@ -540,7 +568,9 @@ def _ensure_rule(
             is_active=True,
         )
         session.add(rule)
-    elif rule.history_years < spec.history_years:
+    else:
+        _merge_exclude_keywords(rule, spec.exclude_keywords)
+    if rule.history_years < spec.history_years:
         # A site-created rule for the same inventory may start with a one-year
         # window. Widen it so the packaged history is actually reachable; never
         # narrow a window the admin widened by hand.

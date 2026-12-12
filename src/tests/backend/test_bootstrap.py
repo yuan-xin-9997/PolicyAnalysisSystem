@@ -482,6 +482,43 @@ def test_bootstrap_merges_default_domains_into_existing_source(
         assert seed_count == len(load_seed_manifest(spec=FINANCE_COUNCIL_SPEC))
 
 
+def test_bootstrap_widens_cewc_exclusions_on_a_rule_that_predates_them(database_sessions) -> None:
+    """A CEWC rule created by hand carries only ``视频`` and must gain the rest.
+
+    Without this the next scan re-fetches 侧记/图集 pages that the collector
+    refuses anyway, and the operator never sees why the list has four rows.
+    """
+
+    bootstrap_default_catalog(database_sessions)
+    with database_sessions.begin() as database:
+        rule = database.scalar(select(CollectionRule).where(CollectionRule.name == CEWC_SPEC.rule_name))
+        assert rule is not None
+        rule.exclude_keywords_json = json.dumps(["视频", "管理员补充"])
+
+    bootstrap_default_catalog(database_sessions)
+
+    with database_sessions() as database:
+        rule = database.scalar(select(CollectionRule).where(CollectionRule.name == CEWC_SPEC.rule_name))
+        assert rule is not None
+        stored = json.loads(rule.exclude_keywords_json)
+        assert set(CEWC_SPEC.exclude_keywords) <= set(stored)
+        assert "管理员补充" in stored
+        assert "与会同志" in stored
+
+
+def test_bootstrap_creates_cewc_rules_with_the_packaged_exclusions(database_sessions) -> None:
+    bootstrap_default_catalog(database_sessions)
+
+    with database_sessions() as database:
+        for spec in (CEWC_SPEC, CEWC_ARCHIVE_SPEC, CEWC_NPC_ARCHIVE_SPEC):
+            rule = database.scalar(select(CollectionRule).where(CollectionRule.name == spec.rule_name))
+            assert rule is not None
+            assert set(json.loads(rule.exclude_keywords_json)) == set(spec.exclude_keywords)
+        politburo = database.scalar(select(CollectionRule).where(CollectionRule.name == "中央政治局会议"))
+        assert politburo is not None
+        assert json.loads(politburo.exclude_keywords_json) == ["视频"]
+
+
 def test_bootstrap_reuses_site_created_plenum_category_and_normalizes_code(database_sessions) -> None:
     with database_sessions.begin() as database:
         source = Source(
