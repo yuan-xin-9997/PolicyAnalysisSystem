@@ -148,6 +148,80 @@ const detail = {
       vocabulary: 117,
       history_meetings: 12,
     },
+    rotation: {
+      version: 1,
+      series: 'politburo',
+      series_label: '中共中央政治局会议',
+      window_years: 3,
+      years: [
+        { year: 2024, policy_id: 4, occurred_on: '2024-12-09', han_chars: 1100 },
+        { year: 2025, policy_id: 9, occurred_on: '2025-12-08', han_chars: 1014 },
+        { year: 2026, policy_id: 12, occurred_on: '2026-12-07', han_chars: 969 },
+      ],
+      domains: [
+        {
+          key: 'capital_market',
+          label: '资本市场',
+          previous: '为募资服务',
+          incoming: '为稳定服务',
+          question: '二级市场的任务是替企业募资，还是替金融安全稳住波动？',
+          years: [
+            { year: 2024, policy_id: 4, a_hits: 2, b_hits: 0, a_terms: [{ term: '融资', hits: 2 }], b_terms: [] },
+            { year: 2025, policy_id: 9, a_hits: 1, b_hits: 1, a_terms: [{ term: '融资', hits: 1 }], b_terms: [{ term: '稳市', hits: 1 }] },
+            { year: 2026, policy_id: 12, a_hits: 0, b_hits: 4, a_terms: [], b_terms: [{ term: '稳市', hits: 4 }] },
+          ],
+          sections: [
+            { year: 2024, index: 3, heading: '会议指出（任务部署）', hits: 2 },
+            { year: 2025, index: 3, heading: '会议指出（任务部署）', hits: 2 },
+            { year: 2026, index: 4, heading: '会议强调（安全底线）', hits: 4 },
+          ],
+          moved: true,
+          turn: { kind: 'shift', direction: 'incoming', strength: 4, from_year: 2025, to_year: 2026 },
+        },
+      ],
+      candidates: [
+        {
+          domain: 'capital_market',
+          label: '资本市场',
+          from: '为募资服务',
+          to: '为稳定服务',
+          question: '二级市场的任务是替企业募资，还是替金融安全稳住波动？',
+          kind: 'shift',
+          strength: 4,
+          from_year: 2025,
+          to_year: 2026,
+          evidence_previous: [{ term: '融资', hits: 1 }],
+          evidence_current: [{ term: '稳市', hits: 4 }],
+          sections: [
+            { year: 2025, index: 3, heading: '会议指出（任务部署）', hits: 2 },
+            { year: 2026, index: 4, heading: '会议强调（安全底线）', hits: 4 },
+          ],
+        },
+      ],
+      qualifiers: [
+        {
+          key: 'housing_target',
+          label: '房地产目标措辞',
+          years: [
+            { year: 2024, phrase: '持续用力推动房地产市场止跌回稳', level: 3, hits: 1 },
+            { year: 2025, phrase: '着力稳定', level: 2, hits: 1 },
+            { year: 2026, phrase: '努力稳住', level: 1, hits: 1 },
+          ],
+          delta: -1,
+          direction: 'downgrade',
+        },
+      ],
+      cuts: [
+        {
+          year: 2025,
+          text: '着力稳定房地产市场，因城施策控增量、去库存、优供给',
+          han_chars: 28,
+        },
+      ],
+      first_use: [{ term: '以进促稳', topic: '基调', current: 1 }],
+      disappeared: [{ term: '提质增效', topic: '基调', baseline: 1, consecutive_before: 0 }],
+      coverage: { years: 3, sufficient: true, note: '三年通稿齐全' },
+    },
     first_use: [{ term: '以进促稳', topic: '基调', current: 1 }],
     disappeared: [{ term: '提质增效', topic: '基调', baseline: 1, consecutive_before: 0 }],
     stats: {
@@ -164,6 +238,31 @@ const detail = {
   narrative: {
     headline: '进取的话术，收敛的动作',
     one_liner: '基调微调；三处加法；政治坐标切换',
+    mainline: {
+      thesis: '从稳增长转向稳资产',
+      series: [
+        { year: 2024, one_line: '全力拼增长' },
+        { year: 2025, one_line: '边稳增长边化险' },
+        { year: 2026, one_line: '给资产价格兜底' },
+      ],
+      conditional_on: '若外部需求失速，稳资产会重新让位于稳增长',
+    },
+    rotations: [
+      {
+        domain: 'capital_market',
+        from: '为募资服务',
+        to: '为稳定服务',
+        mechanism: '一级市场让给国资长期资金，二级市场从融资窗口改为波动管理工具，社保与险资承接筹码。',
+        evidence: [
+          { year: 2026, quote: '促进投资止跌回稳', quote_source: 'current' },
+          { year: 2025, quote: '加大逆周期和跨周期调节力度', quote_source: 'y2025' },
+        ],
+        winners: '社保与险资',
+        losers: '靠 IPO 抽血的发行主体',
+        signal: '看社保、险资权益投资比例调整文件',
+        confidence: 'high',
+      },
+    ],
     sections: [
       {
         key: 'positioning',
@@ -241,6 +340,7 @@ function mockFetch(options: {
   interpreted: boolean
   llmStatus?: 'disabled' | 'succeeded' | 'failed'
   meetings?: unknown[]
+  scriptOnlyNarrative?: boolean
 }) {
   let posted = false
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -275,7 +375,13 @@ function mockFetch(options: {
       if (!options.interpreted && !posted) {
         return jsonResponse({ error: { code: 'INTERPRETATION_NOT_FOUND', message: '尚未解读' } }, 404)
       }
-      return jsonResponse({ ...detail, llm_status: options.llmStatus ?? 'succeeded' })
+      return jsonResponse({
+        ...detail,
+        llm_status: options.llmStatus ?? 'succeeded',
+        narrative: options.scriptOnlyNarrative
+          ? { ...detail.narrative, mainline: undefined, rotations: [] }
+          : detail.narrative,
+      })
     }
     return jsonResponse({ error: { code: 'NOT_FOUND', message: 'no route' } }, 404)
   })
@@ -327,6 +433,37 @@ describe('会议解读页', () => {
     expect(screen.getByText('篇幅压缩所致')).toBeInTheDocument()
     expect(screen.getByText('行文取舍')).toBeInTheDocument()
     expect(screen.getByText('政策含义')).toBeInTheDocument()
+  })
+
+  it('展示主线、三年轨迹与取向迁移', async () => {
+    vi.stubGlobal('fetch', mockFetch({ interpreted: true }))
+    const { container } = await renderView()
+
+    expect(await screen.findByText('从稳增长转向稳资产')).toBeInTheDocument()
+    const text = container.textContent ?? ''
+    expect(text).toContain('2024–2026 三年对照')
+    expect(text).toContain('给资产价格兜底')
+    expect(text).toContain('为募资服务 → 为稳定服务')
+    expect(text).toContain('社保与险资')
+    expect(text).toContain('2026｜「促进投资止跌回稳」')
+    expect(text).toContain('2025｜「加大逆周期和跨周期调节力度」')
+    expect(text).toContain('降格')
+    // 大模型已给出迁移解释时，不再重复展示脚本候选表。
+    expect(text).not.toContain('该问的问题')
+  })
+
+  it('没有大模型时取向迁移退回脚本计数', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetch({ interpreted: true, llmStatus: 'disabled', scriptOnlyNarrative: true }),
+    )
+    const { container } = await renderView()
+
+    expect(await screen.findByText(/取向迁移/)).toBeInTheDocument()
+    const text = container.textContent ?? ''
+    expect(text).toContain('2 / 0 / -4')
+    expect(text).toContain('强化（4）')
+    expect(text).toContain('二级市场的任务是替企业募资，还是替金融安全稳住波动？')
   })
 
   it('质量护栏折叠区列出被退回的引文', async () => {

@@ -179,6 +179,51 @@ def _verify_entry(
         report.violations.append(f"{bucket}.{label}: 引文无法在原文中逐字定位，事实标签降为推断")
 
 
+def _verify_rotations(payload: dict[str, Any], sources: dict[str, str], report: GuardReport) -> None:
+    """Rotations are checked harder: both years must be quotable or the claim thins out."""
+    rotations = payload.get("rotations")
+    if not isinstance(rotations, list):
+        payload["rotations"] = []
+        return
+    kept: list[dict[str, Any]] = []
+    for index, rotation in enumerate(rotations):
+        if not isinstance(rotation, dict):
+            continue
+        if not str(rotation.get("domain", "")).strip():
+            report.violations.append(f"rotations[{index}]: 缺少 domain，已丢弃")
+            continue
+        evidence: list[dict[str, Any]] = []
+        years: set[int] = set()
+        for item in rotation.get("evidence") or []:
+            if not isinstance(item, dict):
+                continue
+            quote = str(item.get("quote") or "").strip()
+            matched = _find_quote(quote, sources) if quote else None
+            if not matched:
+                report.rejected_quotes.append({"path": f"rotations[{index}]", "quote": quote})
+                continue
+            report.verified_quotes += 1
+            evidence.append({"year": item.get("year"), "quote": quote, "quote_source": matched})
+            try:
+                years.add(int(item.get("year")))
+            except (TypeError, ValueError):
+                continue
+        rotation["evidence"] = evidence
+        if len(evidence) < 2 or len(years) < 2:
+            # One year only means the "turn" rests on a single document; keep the
+            # claim but it can no longer be presented as high confidence.
+            if rotation.get("confidence") == "high":
+                rotation["confidence"] = "medium"
+            rotation["risk"] = "evidence_thin"
+            report.violations.append(
+                f"rotations[{index}]: 有效引文 {len(evidence)} 条、覆盖 {len(years)} 个年份，已标记证据不足"
+            )
+        if rotation.get("confidence") not in CONFIDENCES:
+            rotation["confidence"] = "low"
+        kept.append(rotation)
+    payload["rotations"] = kept
+
+
 def apply_guardrails(
     narrative: dict[str, Any],
     *,
@@ -211,6 +256,7 @@ def apply_guardrails(
         _verify_entry(section, "sections", sources, report, label=section.get("key", "?"))
     for entry in payload.get("institutional", []):
         _verify_entry(entry, "institutional", sources, report, label=str(entry.get("text", ""))[:24])
+    _verify_rotations(payload, sources, report)
 
     # --- pitfall 1: competing hypotheses ----------------------------------
     for reading in payload.get("readings", []):

@@ -269,3 +269,64 @@ def test_reported_guard_is_embedded_in_payload() -> None:
     result, report = apply_guardrails(base_payload(), texts=TEXTS, lexicon=LEXICON, today=TODAY)
     assert result["guard"]["verified_quotes"] == report.verified_quotes
     assert "thresholds" in result["guard"]
+
+
+def test_rotation_needs_quotes_from_two_years() -> None:
+    payload = base_payload(
+        rotations=[
+            {
+                "domain": "capital_market",
+                "from": "为募资服务",
+                "to": "为稳定服务",
+                "mechanism": "一级市场交给国资，二级市场改为稳波动。",
+                "evidence": [
+                    {"year": 2026, "quote": "完善资本市场稳市机制"},
+                    {"year": 2025, "quote": "加大逆周期和跨周期调节力度"},
+                ],
+                "winners": "社保与险资",
+                "losers": "靠 IPO 抽血的发行主体",
+                "signal": "看社保、险资权益投资比例调整文件",
+                "confidence": "high",
+            }
+        ]
+    )
+    result, report = apply_guardrails(payload, texts=TEXTS, lexicon=LEXICON, today=TODAY)
+
+    assert report.verified_quotes == 2
+    assert result["rotations"][0]["confidence"] == "high"
+    assert result["rotations"][0]["evidence"][1]["quote_source"] == "baseline"
+    assert "risk" not in result["rotations"][0]
+
+
+def test_rotation_with_invented_quote_is_thinned_out() -> None:
+    payload = base_payload(
+        rotations=[
+            {
+                "domain": "housing",
+                "from": "土地财政",
+                "to": "现房销售",
+                "mechanism": "锁死新增供给。",
+                "evidence": [
+                    {"year": 2026, "quote": "促进投资止跌回稳"},
+                    {"year": 2025, "quote": "这句话通稿里没有"},
+                ],
+                "confidence": "high",
+            }
+        ]
+    )
+    result, report = apply_guardrails(payload, texts=TEXTS, lexicon=LEXICON, today=TODAY)
+
+    rotation = result["rotations"][0]
+    assert len(report.rejected_quotes) == 1
+    assert len(rotation["evidence"]) == 1
+    assert rotation["confidence"] == "medium"
+    assert rotation["risk"] == "evidence_thin"
+    assert any("覆盖" in violation for violation in report.violations)
+
+
+def test_rotation_without_domain_is_dropped() -> None:
+    payload = base_payload(rotations=[{"from": "A", "to": "B", "evidence": []}])
+    result, report = apply_guardrails(payload, texts=TEXTS, lexicon=LEXICON, today=TODAY)
+
+    assert result["rotations"] == []
+    assert report.violations

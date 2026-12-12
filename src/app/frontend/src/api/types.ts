@@ -636,6 +636,7 @@ export interface MeetingDiff {
     roles_baseline: string[]
   }
   changes: CommuniqueChange[]
+  rotation?: StanceRotation
   term_matrix: { topics: CommuniqueTopicRow[]; vocabulary: number; history_meetings: number }
   first_use: FirstUseTerm[]
   disappeared: DisappearedTerm[]
@@ -649,6 +650,100 @@ export interface MeetingDiff {
     total_changes: number
     returned_changes: number
   }
+}
+
+export interface RotationYear {
+  year: number
+  policy_id: number
+  title?: string
+  occurred_on?: string
+  han_chars: number
+}
+
+export interface RotationStanceHit {
+  term: string
+  hits: number
+}
+
+export interface RotationDomainYear {
+  year: number
+  policy_id: number
+  a_hits: number
+  b_hits: number
+  a_terms: RotationStanceHit[]
+  b_terms: RotationStanceHit[]
+}
+
+export interface RotationSection {
+  year: number
+  index: number
+  heading: string
+  hits: number
+}
+
+export interface RotationTurn {
+  kind: 'flip' | 'shift'
+  direction: 'incoming' | 'previous'
+  strength: number
+  from_year: number
+  to_year: number
+}
+
+export interface RotationDomain {
+  key: string
+  label: string
+  previous: string
+  incoming: string
+  question: string
+  years: RotationDomainYear[]
+  sections: RotationSection[]
+  moved: boolean
+  turn: RotationTurn | null
+}
+
+export interface RotationCandidate {
+  domain: string
+  label: string
+  from: string
+  to: string
+  question: string
+  kind: 'flip' | 'shift'
+  strength: number
+  from_year: number
+  to_year: number
+  evidence_previous: RotationStanceHit[]
+  evidence_current: RotationStanceHit[]
+  sections: RotationSection[]
+}
+
+export interface RotationQualifierYear {
+  year: number
+  phrase: string
+  level: number
+  hits: number
+}
+
+export interface RotationQualifier {
+  key: string
+  label: string
+  years: RotationQualifierYear[]
+  delta: number | null
+  direction: 'upgrade' | 'downgrade' | 'flat'
+}
+
+export interface StanceRotation {
+  version: number
+  series: string
+  series_label: string
+  window_years: number
+  years: RotationYear[]
+  domains: RotationDomain[]
+  candidates: RotationCandidate[]
+  qualifiers: RotationQualifier[]
+  cuts: Array<{ year: number; text: string; han_chars: number }>
+  first_use: FirstUseTerm[]
+  disappeared: DisappearedTerm[]
+  coverage: { years: number; sufficient: boolean; note: string }
 }
 
 export interface GuardReport {
@@ -696,9 +791,36 @@ export interface NarrativeInstitutional {
   quote?: string
 }
 
+export interface NarrativeMainline {
+  thesis: string
+  series: Array<{ year: number; one_line: string }>
+  conditional_on?: string
+}
+
+export interface NarrativeRotationEvidence {
+  year: number
+  quote: string
+  quote_source?: string
+}
+
+export interface NarrativeRotation {
+  domain: string
+  from: string
+  to: string
+  mechanism: string
+  evidence: NarrativeRotationEvidence[]
+  winners?: string
+  losers?: string
+  signal?: string
+  confidence: 'low' | 'medium' | 'high'
+  risk?: string
+}
+
 export interface Narrative {
   headline: string
   one_liner: string
+  mainline?: NarrativeMainline
+  rotations?: NarrativeRotation[]
   sections: NarrativeSection[]
   readings: NarrativeReading[]
   institutional: NarrativeInstitutional[]

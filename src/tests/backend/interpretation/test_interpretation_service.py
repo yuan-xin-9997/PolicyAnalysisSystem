@@ -95,6 +95,9 @@ def test_script_only_run_persists_diff_without_llm(
     assert detail["narrative"] is None
     assert detail["diff"]["stats"]["total_changes"] > 0
     assert detail["diff"]["baseline_selection"]["primary"] == "year_over_year"
+    rotation = detail["diff"]["rotation"]
+    assert rotation["series"] == "politburo"
+    assert [item["year"] for item in rotation["years"]] == [2025, 2026]
     assert detail["predictions"] == []
 
 

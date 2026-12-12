@@ -23,7 +23,8 @@
 policies(政治会议类别)
   └─ profiles: 会议定位 / 议程识别 / 四类基线
        └─ differ: 六类差异 + 词频矩阵 + 首次/消失 + 干扰因素
-            └─ llm: 严格 JSON 解读（仅读差分）
+            └─ rotation: 三年窗口的取向迁移 / 措辞档位 / 删除整句
+                 └─ llm: 严格 JSON 解读（仅读差分，含主线与迁移）
                  └─ guardrails: 引文核验 / 解释完备性 / 语气降级 / 判断可验证性
                       └─ meeting_interpretations + interpretation_predictions
 ```
@@ -68,10 +69,26 @@ policies(政治会议类别)
 
   这些条目会被写进提示词，要求模型先排除再谈政策含义。
 
+## 4.2 取向迁移（`rotation.py`）
+
+逐字差分解答「今年删了什么」，答不出「这条线往哪走」。取向迁移把人工解读里的跨年对照做成脚本：窗口取同系列最近三个自然年（每年最后一场，`WINDOW_YEARS=3`），对 11 个领域（就业与人工智能、分配与共同富裕、消费与产能、房地产、基建与投资、地方财政与化债、资本市场、创新与资本来源、区域布局、外贸外资、绿色转型）各配两套词表，按年统计命中。
+
+- **转向判定**：比较「旧取向」与「新取向」的命中差。今年的新取向命中高于去年、且旧取向下降 → `flip`（翻转）；新取向集中出现且累计到阈值 → `shift`（强化）。强度取两向差值，低于 `MIN_FLIP_STRENGTH=2` / `MIN_SHIFT_STRENGTH=4` 不出候选，最多保留 12 条。
+- **段落位置**：记录领域命中的段号与段落标题（截断 26 字），年份之间位置变化标 `moved`。资本市场从「体制改革」段搬进「安全底线」段这类迁移，在人工解读里就是「优先级变化」。
+- **措辞档位（`QUALIFIERS`）**：同一目标的固定搭配按强度排序，例如房地产目标 `止跌回稳(3) > 着力稳定(2) > 努力稳住(1)`、财政 `保持必要 > 保持适当`、货币政策 `适度宽松` 一类。命中必须落在主语窗口（`QUALIFIER_WINDOW=24`）内并取最长匹配，否则 2026 年的「促进投资止跌回稳」会被误记成房地产目标——这是实测踩到的坑。
+- **删除整句**：去年有、今年没有的句子，须 ≥24 汉字、含至少一个领域词、且与今年任一句相似度 < 0.62（否则是改写，属于 `differ` 的职责）。三条过滤把参会名单、电头与纯行文改写挡在外面。
+
+输出结构 `rotation = {version, series, years[], domains[], candidates[], qualifiers[], cuts[], coverage}` 写入 `diff_json.rotation`，并整体喂给提示词。窗口不足时 `coverage.sufficient=false`、候选为空，提示词要求模型不要编造趋势。
+
+命令行 `scripts/compare_meeting_rotation.py` 复用同一引擎，供运维在服务器上核对（默认 Markdown 表，`--json` 输出原结构，`--year` 指定窗口终点）。
+
 ## 5. 解读（`llm.py` + `prompts.py`）
 
+### 5.1 主线与迁移条目
+
 - 兼容 OpenAI 风格的 `POST {base_url}/v1/chat/completions`；`base_url` 可以是裸域名、`/v1` 或完整端点。
-- 输出必须是单个 JSON 对象，包含 `headline`、`one_liner`、`sections`、`readings`、`institutional`、`predictions`、`caveats`。
+- 输出必须是单个 JSON 对象，包含 `mainline`、`rotations`、`headline`、`one_liner`、`sections`、`readings`、`institutional`、`predictions`、`caveats`。
+- `mainline` 是一句话主线（「从 X 转向 Y」）加窗口内逐年一句；`rotations` 只能写脚本给出的候选领域，每条带机制、受益/受损、可观察信号、置信度与跨年引文。提示词把「措辞档位」「删除整句」列为必引证据。
 - JSON 抽取使用括号配平扫描（能正确处理字符串内的花括号和代码围栏）；不合法或缺少必需字段时，用错误信息修复重试一次，仍失败则任务降级。
 - 输入差分超过 `max_input_chars` 时按长度裁剪，优先保留差异最大的条目。
 - 系统提示词与用户提示词中的会议名称取自差分里的 `meeting.series_label`（「中共中央政治局会议」或「中央经济工作会议」），模型不会被告知成另一个系列的会议。
@@ -88,6 +105,7 @@ policies(政治会议类别)
 | 绝对化用语 | 命中词表（史无前例、必将、暴涨…） | 替换为中性表述，记录命中词与路径 |
 | 判断可验证 | 缺 `claim`/`verify_indicator`/`falsified_if`；`verify_by` 非法、距今天数 < 14 或 > 730 | 剔除该条判断，记录原因 |
 | 置信度校准 | 条目 ≥ 4 且 `high` 占比 > 50% | 把部分非事实条目的置信度下调 |
+| 迁移跨年引文 | `rotations[].evidence[].quote` 不在窗口内任何一年原文，或有效引文少于两条 / 只覆盖一年 | 删除对不上的引文；不足两条的标 `risk=evidence_thin`，`high` 降 `medium`；缺 `domain` 的条目整条丢弃 |
 
 判断台账的写入是**一次性**的：`claim`、`confidence`、`verify_indicator`、`verify_by`、`falsified_if` 写入后不再提供更新入口；回看只能写 `outcome`、`reviewed_at`、`reviewed_by`、`review_note`，且第二次回看会被拒绝（409）。逾期未回看的条目在统计里单列，命中率按置信度分组，用于检验「高置信度是否真的更准」。
 
@@ -184,7 +202,9 @@ WHERE i.task_id = :task_id AND i.status IN ('stored','updated')
 ## 10. 测试
 
 - `test_differ.py`：类型判定、电头剥离、议程角色、基线选择、确定性、六类差异、首次/消失、干扰因素。
-- `test_guardrails.py`：引文命中与退回、事实降级、解释完备性、绝对化降级、判断可验证性、置信度校准。
+- `test_guardrails.py`：引文命中与退回、事实降级、解释完备性、绝对化降级、判断可验证性、置信度校准、迁移条目的跨年引文核验。
+- `test_rotation.py`：三年窗口与系列隔离、翻转/强化判定、措辞档位降格、同词异主语不计入、删除整句过滤、窗口不足、确定性、提示词携带计数。
+- `scripts/test_compare_meeting_rotation.py`：命令行输出（表格 / JSON / 缺年份报错）。
 - `test_llm.py`：端点拼接、JSON 抽取边界、请求体与鉴权头、错误不泄露密钥、修复重试。
 - `test_interpretation_service.py`：纯脚本运行、带模型运行、模型失败降级、幂等、回看不可改判、逾期统计。
 - `test_interpretation_api.py`：列表、创建、详情、按政策查询、批量排队、非政治局会议拒绝、参数校验、权限。

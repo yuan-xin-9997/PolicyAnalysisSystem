@@ -222,6 +222,28 @@ npm --prefix src/app/frontend run test:e2e
 | `POLICY_ANALYSIS_LLM__MAX_OUTPUT_TOKENS` | 输出上限，默认 4096；≤ 8000 通常够一份解读 |
 | `POLICY_ANALYSIS_LLM__TRUST_ENV` | 网关在内网时设为 `false`，避免被全局代理接走 |
 
+### 取向迁移的离线核对
+
+解读任务里的「三年取向迁移」由脚本算出（`interpretation/rotation.py`），可以脱离模型单独核对：
+
+```bash
+# 打印最近三年的领域表、候选转向、措辞档位与删除整句
+sudo -n -u jenkins /opt/policy-analysis/.venv/bin/python \
+  scripts/compare_meeting_rotation.py --series cewc
+
+# 只看 JSON（便于接入别的检查），或指定窗口终点
+python scripts/compare_meeting_rotation.py --series cewc --year 2025 --json
+```
+
+判断口径（都可从输出里直接核对）：
+
+- **窗口**：同系列最近三个自然年、每年取最后一场；不足两年时 `coverage.sufficient=false` 且不产出候选。
+- **翻转 / 强化**：今年新取向命中上升、旧取向下降记 `flip`；新取向集中出现记 `shift`；强度取两向差值。
+- **措辞档位**：同一目标的不同强度表述按档位排序，降一档即 `downgrade`。命中必须在主语窗口内，`促进投资止跌回稳` 不算房地产档位。
+- **删除整句**：去年有、今年没有、≥24 汉字、含领域词、且不是今年某句的改写。参会名单与电头不会出现。
+
+大模型写的 `rotations` 只解释这些候选，且每条要有今年与去年各一条逐字引文；引文核验不过会被删除，只剩一年的条目降级为「证据不足」。页面在无模型时退回展示候选表。
+
 选模型的经验：单篇解读的差分提示词约 3 万字符，输出是一份几百到两千字的 JSON。实测非推理的 flash 级模型（数秒到半分钟一篇）能把分节解读、差异解读、制度翻译与可证伪判断都写满；推理型模型要么吃光 `max_tokens` 只剩空正文，要么在网关侧 120 秒超时。换模型后不必重配别的东西，改 `POLICY_ANALYSIS_LLM__MODEL` 重启即可。
 
 改完重启 `policy-analysis.service`，`GET /api/v1/settings/effective` 的 `sources` 会显示 `llm.* = environment`。

@@ -53,6 +53,36 @@ const changeById = computed(() => {
 
 const sectionByKey = computed(() => detail.value?.narrative?.sections ?? [])
 
+const rotation = computed(() => detail.value?.diff.rotation ?? null)
+const mainline = computed(() => detail.value?.narrative?.mainline ?? null)
+const rotations = computed(() => detail.value?.narrative?.rotations ?? [])
+const rotationCandidates = computed(() => rotation.value?.candidates ?? [])
+const rotationQualifiers = computed(
+  () => (rotation.value?.qualifiers ?? []).filter((item) => item.direction !== 'flat'),
+)
+// Script-only fallback: the counts stay useful before (or without) a model.
+const scriptCandidates = computed(() =>
+  rotations.value.length ? [] : rotationCandidates.value.slice(0, 8),
+)
+const rotationYears = computed(() => (rotation.value?.years ?? []).map((item) => item.year))
+const turnLabels: Record<string, string> = { flip: '翻转', shift: '强化' }
+
+function domainLabel(key: string): string {
+  return rotationCandidates.value.find((item) => item.domain === key)?.label
+    || rotation.value?.domains.find((item) => item.key === key)?.label
+    || key
+}
+
+function candidateFor(key: string) {
+  return rotationCandidates.value.find((item) => item.domain === key)
+}
+
+function yearHits(key: string): number[] {
+  const domain = rotation.value?.domains.find((item) => item.key === key)
+  if (!domain) return []
+  return domain.years.map((item) => item.a_hits - item.b_hits)
+}
+
 const llmLabel = computed(() => {
   switch (detail.value?.llm_status) {
     case 'succeeded':
@@ -438,6 +468,95 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section v-if="mainline || scriptCandidates.length" class="block" aria-labelledby="rotation-title">
+        <h3 id="rotation-title">
+          政策取向迁移：{{ rotationYears.length ? rotationYears[0] + '–' + rotationYears[rotationYears.length - 1] + ' 三年对照' : '多年对照' }}
+          <span class="hint">先由脚本数出「旧取向 / 新取向」的年度命中，再由大模型解释；没有模型时只展示计数</span>
+        </h3>
+
+        <div v-if="mainline" class="mainline-card">
+          <p class="mainline-thesis">{{ mainline.thesis }}</p>
+          <ul v-if="mainline.series.length" class="mainline-series">
+            <li v-for="item in mainline.series" :key="item.year">
+              <strong>{{ item.year }}</strong>{{ item.one_line }}
+            </li>
+          </ul>
+          <p v-if="mainline.conditional_on" class="mainline-condition">成立条件：{{ mainline.conditional_on }}</p>
+        </div>
+
+        <div v-if="rotations.length" class="table-wrap" tabindex="0" aria-label="取向迁移，可横向滚动">
+          <table class="data-table rotation-table">
+            <thead>
+              <tr><th>领域</th><th>从 → 到</th><th>机制</th><th>受益</th><th>受损</th><th>可观察信号</th><th>置信度</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in rotations" :key="item.domain">
+                <td>
+                  {{ domainLabel(item.domain) }}
+                  <span v-if="candidateFor(item.domain)" class="tag tag-strength">
+                    {{ turnLabels[candidateFor(item.domain)?.kind || ''] || candidateFor(item.domain)?.kind }}
+                    {{ candidateFor(item.domain)?.strength }}
+                  </span>
+                  <span v-if="item.risk" class="tag tag-warn">证据不足</span>
+                </td>
+                <td>{{ item.from }} → {{ item.to }}</td>
+                <td>{{ item.mechanism }}</td>
+                <td>{{ item.winners || '—' }}</td>
+                <td>{{ item.losers || '—' }}</td>
+                <td>{{ item.signal || '—' }}</td>
+                <td><span class="tag tag-conf">{{ item.confidence }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul v-if="rotations.length" class="rotation-quotes">
+          <li v-for="item in rotations" :key="`q-${item.domain}`">
+            <strong>{{ domainLabel(item.domain) }}</strong>
+            <blockquote v-for="(evidence, index) in item.evidence" :key="index">
+              {{ evidence.year }}｜「{{ evidence.quote }}」
+            </blockquote>
+          </li>
+        </ul>
+
+        <div v-if="scriptCandidates.length" class="table-wrap" tabindex="0" aria-label="脚本层候选转向，可横向滚动">
+          <table class="data-table rotation-table">
+            <thead>
+              <tr><th>领域</th><th>旧取向</th><th>新取向</th><th>年度净差</th><th>判定</th><th>该问的问题</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in scriptCandidates" :key="item.domain">
+                <td>{{ item.label }}</td>
+                <td>{{ item.from }}</td>
+                <td>{{ item.to }}</td>
+                <td>{{ yearHits(item.domain).join(' / ') }}</td>
+                <td>{{ turnLabels[item.kind] || item.kind }}（{{ item.strength }}）</td>
+                <td>{{ item.question }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="rotationQualifiers.length" class="rotation-sub">
+          <h4>措辞档位变化 <span class="hint">同一个目标换了强度，不是换了词</span></h4>
+          <ul class="qualifier-list">
+            <li v-for="item in rotationQualifiers" :key="item.key">
+              <strong>{{ item.label }}</strong>
+              <span>{{ item.years.map((value) => `${value.year} ${value.phrase}`).join(' → ') }}</span>
+              <span class="tag" :class="item.direction === 'downgrade' ? 'tag-warn' : 'tag-strength'">
+                {{ item.direction === 'downgrade' ? '降格' : '升格' }}
+              </span>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="rotation?.cuts.length" class="rotation-sub">
+          <h4>今年被删掉的整句 <span class="hint">去年有、今年没有的政策句</span></h4>
+          <ul class="cut-list">
+            <li v-for="(item, index) in rotation.cuts" :key="index">{{ item.year }}｜{{ item.text }}</li>
+          </ul>
+        </div>
+      </section>
+
       <section class="block two-col">
         <div>
           <h3>首次出现 <span class="hint">历次通稿都没出现过的词</span></h3>
@@ -618,6 +737,22 @@ onBeforeUnmount(() => {
 .confounder-list strong { margin-right: 8px; color: #a86820; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .stat-chip { padding: 6px 12px; border-radius: 999px; background: #eef3ef; color: #3c4f46; font-size: 13px; }
+.mainline-card { border: 1px solid #cfe0d3; border-radius: 12px; padding: 14px 16px; background: #f6faf7; margin-bottom: 14px; }
+.mainline-thesis { margin: 0; font-size: 16px; font-weight: 600; color: #153c32; }
+.mainline-series { list-style: none; margin: 10px 0 0; padding: 0; display: flex; gap: 16px; flex-wrap: wrap; color: #34473f; font-size: 13px; }
+.mainline-series strong { margin-right: 6px; color: #27614f; }
+.mainline-condition { margin: 10px 0 0; color: #6b7d73; font-size: 12px; }
+.rotation-table td { vertical-align: top; font-size: 13px; line-height: 1.6; }
+.rotation-quotes { list-style: none; margin: 12px 0 0; padding: 0; }
+.rotation-quotes li { margin-bottom: 8px; }
+.rotation-quotes blockquote { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: #f2f6f3; color: #27614f; font-size: 12px; }
+.rotation-sub { margin-top: 16px; }
+.rotation-sub h4 { margin: 0 0 8px; color: #153c32; font-size: 14px; }
+.qualifier-list, .cut-list { list-style: none; margin: 0; padding: 0; }
+.qualifier-list li, .cut-list li { padding: 6px 0; border-bottom: 1px dashed #e3ebe5; font-size: 13px; color: #34473f; }
+.qualifier-list li strong { margin-right: 10px; color: #153c32; }
+.qualifier-list li span { margin-right: 10px; }
+.tag-strength { background: #e8f3ec; color: #27614f; }
 .narrative-section { padding: 14px 16px; border-left: 4px solid #99a8a0; border-radius: 10px; background: #fbfcfb; margin-bottom: 12px; }
 .narrative-section header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .narrative-section h4 { margin: 0; color: #153c32; font-size: 15px; }

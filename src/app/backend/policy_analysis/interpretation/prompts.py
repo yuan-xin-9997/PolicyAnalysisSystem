@@ -26,7 +26,8 @@ SYSTEM_PROMPT_TEMPLATE = """你是一名政策文本分析助手，任务是对�
 3. 禁止使用绝对化表达：史无前例、前所未有、必将、必然、一定、毫无疑问、稳赚、暴涨、财富密码等。系统会扫描并把它们替换成中性表述。
 4. 判断（predictions）必须可证伪：每条都要有验证指标、验证时间点（YYYY-MM-DD，距今 14 天到 24 个月之间）和「什么情况下这条判断算错」。
 5. 置信度分布要诚实。若超过一半的条目都是 high，系统会强制下调。
-6. 只输出 JSON，不要输出 Markdown 代码块、解释文字或前后缀。
+6. 主线（mainline）与取向迁移（rotations）只解释输入 rotation 里数出来的候选，不得自己另立领域；迁移的每条引文同样逐字核对，且必须同时有今年与去年的原句。
+7. 只输出 JSON，不要输出 Markdown 代码块、解释文字或前后缀。
 
 已知样本偏差（务必写进 caveats）：单份通稿也可能因为篇幅、议程合并、重复表述被合并而删掉某些词，删词不等于政策转向。"""
 
@@ -45,6 +46,27 @@ def system_prompt(diff: dict[str, Any]) -> str:
 
 
 OUTPUT_SCHEMA = """{
+  "mainline": {
+    "thesis": "本次会议的主线，写成「从 X 转向 Y」，不超过 24 字",
+    "series": [{"year": 2024, "one_line": "那一年的主线，不超过 28 字"}],
+    "conditional_on": "这条主线在什么条件下不成立，一句话"
+  },
+  "rotations": [
+    {
+      "domain": "必须来自输入 rotation.candidates 里的 domain",
+      "from": "旧取向",
+      "to": "新取向",
+      "mechanism": "为什么会转向：结构性原因，写清传导链条，80-160 字",
+      "evidence": [
+        {"year": 2026, "quote": "今年通稿里支撑这条转向的原句，逐字复制"},
+        {"year": 2025, "quote": "去年通稿里对应取向的原句，逐字复制"}
+      ],
+      "winners": "谁因此受益",
+      "losers": "谁因此被收紧",
+      "signal": "未来 6-18 个月可观察的落地信号：看什么文件、什么数据",
+      "confidence": "low | medium | high"
+    }
+  ],
   "headline": "对本次会议的一句话定性，不得超过 40 字",
   "one_liner": "三条以内的省流结论，用'；'分隔",
   "sections": [
@@ -89,6 +111,17 @@ OUTPUT_SCHEMA = """{
 }"""
 
 
+ROTATION_RULES = """【取向迁移写法（rotation 数据存在时必写）】
+- mainline 是全场唯一的主线判断：一句话说清这次会议把资源从哪儿挪到哪儿，再给三年演进各一句。主线只能是「从 X 转向 Y」这种有方向、可被反驳的判断，不要写「会议强调高质量发展」这类复述。
+- rotations 只写输入 rotation.candidates 里的领域；每个候选最多写一条，按 strength 从高到低，最多 10 条。candidates 为空时 rotations 输出空数组。
+- 每条 rotation 至少两条 evidence，一条来自今年、一条来自去年，quote 必须逐字复制通稿原句（系统会逐字核验，核验不过的引文会被删除，证据不足的条目会被降级）。
+- mechanism 要写传导链条（谁的成本变了、谁的激励变了），不要写「体现了党中央的英明决策」这类空话。
+- winners / losers 要具体到主体（居民、地方财政、城投、出口企业、二级市场投资者、外包用工等），不要写「人民群众」。
+- signal 必须是可观察的：哪份文件、哪个统计口径、哪个时间窗。写不出可观察信号的转向，confidence 只能是 low。
+- 输入里的 qualifiers 是措辞档位（例如房地产目标从「着力稳定」降为「努力稳住」），cuts 是今年被删掉的整句。这两块是最硬的证据，谈降格和退场时必须引用。
+"""
+
+
 def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int = 60000) -> str:
     compact = _compact_diff(diff)
     body = json.dumps(compact, ensure_ascii=False, indent=1)
@@ -109,6 +142,7 @@ def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int 
 【差分数据】
 {body}
 
+{ROTATION_RULES}
 【写作要求】
 - 优先解释 changes 里字数越大的条目，它们通常是政策信号；小的标点类差异只在很确定时才解释。
 - confounders 里列出的干扰因素（议程变化、段落类型增减、篇幅变化）必须先排除，再谈政策含义。
@@ -154,6 +188,53 @@ def _compact_diff(diff: dict[str, Any]) -> dict[str, Any]:
         "term_matrix": topics,
         "first_use": diff.get("first_use", []),
         "disappeared": diff.get("disappeared", []),
+        "rotation": _compact_rotation(diff.get("rotation")),
+    }
+
+
+def _compact_rotation(rotation: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The rotation evidence the narrative needs, with the counts it must explain."""
+    if not rotation:
+        return None
+    return {
+        "years": [
+            {"year": item["year"], "policy_id": item["policy_id"], "han_chars": item["han_chars"]}
+            for item in rotation.get("years", [])
+        ],
+        "sufficient": (rotation.get("coverage") or {}).get("sufficient", False),
+        "candidates": [
+            {
+                "domain": item["domain"],
+                "label": item["label"],
+                "from": item["from"],
+                "to": item["to"],
+                "kind": item["kind"],
+                "strength": item["strength"],
+                "from_year": item["from_year"],
+                "to_year": item["to_year"],
+                "question": item["question"],
+                "previous_terms": [term["term"] for term in item["evidence_previous"]],
+                "current_terms": [term["term"] for term in item["evidence_current"]],
+                "sections": [
+                    {"year": section["year"], "index": section["index"], "heading": section["heading"]}
+                    for section in item.get("sections", [])
+                ],
+            }
+            for item in rotation.get("candidates", [])
+        ],
+        "qualifiers": [
+            {
+                "label": item["label"],
+                "direction": item["direction"],
+                "trail": [
+                    {"year": value["year"], "phrase": value["phrase"], "level": value["level"]}
+                    for value in item["years"]
+                ],
+            }
+            for item in rotation.get("qualifiers", [])
+            if item.get("direction") != "flat"
+        ],
+        "cuts": [{"year": item["year"], "text": item["text"]} for item in rotation.get("cuts", [])],
     }
 
 

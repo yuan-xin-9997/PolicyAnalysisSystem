@@ -35,6 +35,7 @@ from policy_analysis.interpretation.profiles import (
     select_baselines,
 )
 from policy_analysis.interpretation.repository import InterpretationRepository
+from policy_analysis.interpretation.rotation import build_rotation, rotation_summary
 
 _logger = logging.getLogger(__name__)
 
@@ -196,6 +197,7 @@ class InterpretationService:
                     "first_use": len(outcome["diff"]["first_use"]),
                     "disappeared": len(outcome["diff"]["disappeared"]),
                     "baseline": outcome["baseline_policy_id"],
+                    "rotation": rotation_summary(outcome["diff"].get("rotation") or {}),
                 },
             )
             if outcome["llm_status"] == LLM_SUCCEEDED:
@@ -247,6 +249,7 @@ class InterpretationService:
         lexicon = load_lexicon()
         diff = build_diff(current, baseline, list(selection.history), lexicon)
         diff["baseline_selection"] = _selection_summary(selection)
+        diff["rotation"] = build_rotation(meetings, current, diff=diff)
 
         narrative: dict[str, Any] | None = None
         guard: dict[str, Any] = _empty_guard()
@@ -260,6 +263,14 @@ class InterpretationService:
             texts = {"current": current.content_text}
             if baseline is not None:
                 texts["baseline"] = baseline.content_text
+            for item in (diff.get("rotation") or {}).get("years", []):
+                if item["policy_id"] == current.policy_id or item["policy_id"] == (
+                    None if baseline is None else baseline.policy_id
+                ):
+                    continue
+                previous = find_meeting(meetings, item["policy_id"])
+                if previous is not None:
+                    texts[f"y{item['year']}"] = previous.content_text
             try:
                 client = self._client_factory(self._llm)
                 model = client.model
