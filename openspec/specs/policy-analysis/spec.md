@@ -220,6 +220,13 @@
 
 模型返回非 2xx 时，任务日志 SHALL 记录状态码与一段上游错误正文，且 SHALL 把密钥替换为掩码；模型返回空正文且 `finish_reason=length` 时，SHALL 明确提示输出被截断并建议提高输出上限。配置模型后，已有「仅脚本差分」记录 SHALL 变为可升级并由每日扫描按上限逐批补做；`llm_status=failed` 的记录 SHALL NOT 自动重试。
 
+可证伪判断的验证时间点 SHALL 以会议日期为基准（会议日期 + 14 天 到 + 24 个月），不得以「今天」为基准：补录的历史会议必须同样产出可回看的判断，护栏报告 SHALL 用 `thresholds.prediction_anchor` 标出基准日期。模型返回的判断少于 3 条时，系统 SHALL 用同一份差分再请求一次判断，去重后合并（最多 5 条）；补充失败 SHALL NOT 影响已生成的解读。
+
+#### Scenario: 补录历史会议仍产出判断
+
+- **WHEN** 解读一场 2005 年的通稿且配置了模型
+- **THEN** 判断的 `verify_by` 落在 2005-12 之后 14 天到 24 个月之间，状态为「已到期、待回看」，而不是被护栏判为「验证时间点过近」而全部剔除
+
 #### Scenario: 启用模型后补做
 
 - **WHEN** 运维在 `service.env` 配置 `POLICY_ANALYSIS_LLM__BASE_URL`、`__API_KEY`、`__MODEL` 后重启服务
