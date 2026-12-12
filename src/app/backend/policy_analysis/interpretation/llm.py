@@ -11,6 +11,7 @@ import httpx
 
 from policy_analysis.interpretation.differ import Lexicon
 from policy_analysis.interpretation.prompts import (
+    PREDICTION_TOPUP_PROMPT,
     REPAIR_PROMPT,
     build_user_prompt,
     system_prompt,
@@ -178,6 +179,9 @@ def _missing_keys(payload: dict[str, Any]) -> list[str]:
     return [key for key in REQUIRED_KEYS if key not in payload]
 
 
+MIN_PREDICTIONS = 3
+
+
 def interpret(
     diff: dict[str, Any],
     lexicon: Lexicon,
@@ -187,22 +191,63 @@ def interpret(
 ) -> tuple[dict[str, Any], LLMResponse]:
     user_prompt = build_user_prompt(diff, lexicon, max_chars=max_input_chars)
     raw = client.complete(system_prompt(diff), user_prompt)
+    repaired = False
     try:
         payload = extract_json(raw)
     except LLMError as error:
         payload = _repair(diff, lexicon, client, str(error), max_input_chars)
-        return payload, LLMResponse(content=raw, model=client.model, repaired=True)
-    missing = _missing_keys(payload)
-    if missing:
-        payload = _repair(
-            diff,
-            lexicon,
-            client,
-            f"缺少字段 {missing}",
-            max_input_chars,
-        )
-        return payload, LLMResponse(content=raw, model=client.model, repaired=True)
-    return payload, LLMResponse(content=raw, model=client.model)
+        repaired = True
+    else:
+        missing = _missing_keys(payload)
+        if missing:
+            payload = _repair(diff, lexicon, client, f"缺少字段 {missing}", max_input_chars)
+            repaired = True
+    payload, topped_up = _top_up_predictions(diff, lexicon, client, payload, max_input_chars)
+    return payload, LLMResponse(content=raw, model=client.model, repaired=repaired or topped_up)
+
+
+def _top_up_predictions(
+    diff: dict[str, Any],
+    lexicon: Lexicon,
+    client: ChatClient,
+    payload: dict[str, Any],
+    max_input_chars: int,
+) -> tuple[dict[str, Any], bool]:
+    """Ask once more when the model skipped the falsifiable predictions.
+
+    Annual meetings with a thin year-on-year diff often come back with an empty
+    ``predictions`` list, which leaves the 判断台账 blank. One focused, cheap
+    call is worth it; a failure here must never sink the whole interpretation.
+    """
+    existing = [item for item in payload.get("predictions") or [] if isinstance(item, dict)]
+    if len(existing) >= MIN_PREDICTIONS:
+        return payload, False
+    prompt = PREDICTION_TOPUP_PROMPT.format(body=build_user_prompt(diff, lexicon, max_chars=max_input_chars))
+    try:
+        extra = extract_json(client.complete(system_prompt(diff), prompt))
+    except LLMError as error:
+        _logger.warning("补充可证伪判断失败，保留原有判断：%s", error)
+        return payload, False
+    merged = list(existing)
+    seen = {_prediction_key(item) for item in existing}
+    for item in extra.get("predictions") or []:
+        if not isinstance(item, dict):
+            continue
+        key = _prediction_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    if len(merged) <= len(existing):
+        return payload, False
+    return {**payload, "predictions": merged[:5]}, True
+
+
+def _prediction_key(prediction: dict[str, Any]) -> tuple[str, str, str]:
+    claim = str(prediction.get("claim") or "").strip()
+    verify_by = str(prediction.get("verify_by") or "").strip()
+    indicator = str(prediction.get("verify_indicator") or "").strip()
+    return claim, verify_by, indicator
 
 
 def _repair(

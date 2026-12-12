@@ -13,13 +13,37 @@ from policy_analysis.interpretation.llm import (
     interpret,
 )
 
+PREDICTIONS = [
+    {
+        "claim": "春季将出台一份扩大内需的文件",
+        "verify_indicator": "国务院常务会议议题",
+        "verify_by": "2099-03-31",
+        "falsified_if": "到 3 月底没有相关文件",
+        "confidence": "medium",
+    },
+    {
+        "claim": "专项债额度不低于上一年",
+        "verify_indicator": "预算报告",
+        "verify_by": "2099-03-05",
+        "falsified_if": "预算报告里的额度低于上一年",
+        "confidence": "low",
+    },
+    {
+        "claim": "就业指标仍是首要目标",
+        "verify_indicator": "政府工作报告表述",
+        "verify_by": "2099-03-05",
+        "falsified_if": "首要目标改成别的指标",
+        "confidence": "high",
+    },
+]
+
 VALID = {
     "headline": "定调 2027",
     "one_liner": "稳字当头",
     "sections": [],
     "readings": [],
     "institutional": [],
-    "predictions": [],
+    "predictions": PREDICTIONS,
     "caveats": ["样本偏差"],
 }
 
@@ -181,6 +205,51 @@ def test_interpret_raises_when_repair_also_fails() -> None:
 
     with pytest.raises(LLMError):
         interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+
+
+def test_interpret_tops_up_missing_predictions_once() -> None:
+    thin = {**VALID, "predictions": []}
+    replies = iter(
+        [
+            json.dumps(thin, ensure_ascii=False),
+            json.dumps({"predictions": PREDICTIONS}, ensure_ascii=False),
+        ]
+    )
+    seen: list[str] = []
+
+    class Stub:
+        model = "stub"
+
+        def complete(self, system: str, user: str) -> str:
+            del system
+            seen.append(user)
+            return next(replies)
+
+    payload, response = interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+    assert len(seen) == 2
+    assert "predictions" in seen[1]
+    assert len(payload["predictions"]) == 3
+    assert response.repaired is True
+
+
+def test_interpret_keeps_payload_when_top_up_fails() -> None:
+    thin = {**VALID, "predictions": []}
+    replies = iter([json.dumps(thin, ensure_ascii=False)])
+
+    class Stub:
+        model = "stub"
+
+        def complete(self, system: str, user: str) -> str:
+            del system, user
+            try:
+                return next(replies)
+            except StopIteration:
+                raise LLMError("补充判断也失败了") from None
+
+    payload, response = interpret({}, load_lexicon(), Stub())  # type: ignore[arg-type]
+    assert payload["predictions"] == []
+    assert payload["headline"] == "定调 2027"
+    assert response.repaired is False
 
 
 def test_client_can_ignore_environment_proxies(monkeypatch) -> None:

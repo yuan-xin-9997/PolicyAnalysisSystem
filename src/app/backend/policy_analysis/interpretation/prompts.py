@@ -165,6 +165,13 @@ def _trim(compact: dict[str, Any], max_chars: int) -> dict[str, Any]:
     return trimmed
 
 
+PREDICTION_TOPUP_PROMPT = """上一次输出里的 predictions 少于 3 条。请只补充判断，不要重写其他字段。
+
+只输出一个 JSON 对象，形如 {{"predictions": [{{"claim": "可证伪的判断", "verify_indicator": "看什么数据或文件来验证", "verify_by": "YYYY-MM-DD", "falsified_if": "出现什么情况算这条判断错了", "confidence": "low | medium | high"}}]}}，
+必须写满 3 条，覆盖 3 个月内与 6-12 个月两个时间尺度，verify_by 必须在距今 14 天到 24 个月之间，不要输出代码块标记或解释文字。差分数据如下：
+{body}"""
+
+
 REPAIR_PROMPT = """上一次输出不是合法 JSON，或缺少必需字段。错误信息：
 {error}
 
