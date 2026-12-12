@@ -271,6 +271,7 @@ class InterpretationService:
                     texts=texts,
                     lexicon=lexicon,
                     today=self._now().date(),
+                    meeting_date=current.occurred_on,
                 )
                 narrative = guarded
                 guard = report.as_dict()

@@ -54,6 +54,7 @@ class GuardReport:
     violations: list[str] = field(default_factory=list)
     confidence_counts: dict[str, int] = field(default_factory=dict)
     repairs: int = 0
+    prediction_anchor: date | None = None
 
     @property
     def ok(self) -> bool:
@@ -74,6 +75,7 @@ class GuardReport:
                 "min_translations_per_reading": MIN_TRANSLATIONS,
                 "max_high_share": MAX_HIGH_SHARE,
                 "prediction_horizon_days": PREDICTION_HORIZON_DAYS,
+                "prediction_anchor": (self.prediction_anchor.isoformat() if self.prediction_anchor else None),
             },
         }
 
@@ -183,10 +185,16 @@ def apply_guardrails(
     texts: dict[str, str],
     lexicon: Lexicon,
     today: date | None = None,
+    meeting_date: date | None = None,
 ) -> tuple[dict[str, Any], GuardReport]:
     report = GuardReport()
     sources = _quote_sources({}, texts)
     today = today or datetime.now(UTC).date()
+    # Predictions are anchored on the meeting, not on "now": a 2005 communiqué
+    # backfilled today must still be able to carry checkable claims, and those
+    # claims are legitimately overdue rather than impossible.
+    anchor = meeting_date or today
+    report.prediction_anchor = anchor
     payload = _deep_copy(narrative)
 
     # --- pitfall 3: certainty inflation -----------------------------------
@@ -229,7 +237,7 @@ def apply_guardrails(
     # --- pitfall 2: predictions must be checkable --------------------------
     kept_predictions: list[dict[str, Any]] = []
     for index, prediction in enumerate(payload.get("predictions", [])):
-        problem = _prediction_problem(prediction, today)
+        problem = _prediction_problem(prediction, anchor)
         if problem:
             report.rejected_predictions.append(
                 {"index": index, "claim": str(prediction.get("claim", ""))[:120], "reason": problem}
@@ -265,16 +273,16 @@ def apply_guardrails(
     return payload, report
 
 
-def _prediction_problem(prediction: dict[str, Any], today: date) -> str | None:
+def _prediction_problem(prediction: dict[str, Any], anchor: date) -> str | None:
     for required in ("claim", "verify_indicator", "falsified_if"):
         if not str(prediction.get(required, "")).strip():
             return f"缺少 {required}"
     verify_by = _parse_date(prediction.get("verify_by"))
     if verify_by is None:
         return "verify_by 不是 YYYY-MM-DD 日期"
-    if verify_by < today + timedelta(days=MIN_PREDICTION_HORIZON_DAYS):
+    if verify_by < anchor + timedelta(days=MIN_PREDICTION_HORIZON_DAYS):
         return "验证时间点过近，来不及验证"
-    if verify_by > today + timedelta(days=PREDICTION_HORIZON_DAYS):
+    if verify_by > anchor + timedelta(days=PREDICTION_HORIZON_DAYS):
         return "验证时间点过远，超出可证伪窗口"
     return None
 

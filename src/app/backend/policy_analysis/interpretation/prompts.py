@@ -97,6 +97,7 @@ def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int 
         body = json.dumps(compact, ensure_ascii=False, indent=1)
 
     non_policy = "、".join(lexicon.non_policy_explanations)
+    meeting_date = str((diff.get("meeting") or {}).get("occurred_on") or "会议日期")
     return f"""下面是本次{meeting_label(diff)}的确定性差分数据（JSON）。请据此撰写结构化解读。
 
 【输出 JSON 结构】
@@ -114,6 +115,7 @@ def build_user_prompt(diff: dict[str, Any], lexicon: Lexicon, *, max_chars: int 
 - disappeared 里的词，必须至少给出「政策退场」和「表述取舍/议程合并」两种解释。
 - first_use 里的词，要指出它的历史坐标（多少场会议以来首次）。
 - 至少写 3 条 predictions，覆盖不同时间尺度（3 个月内、6-12 个月）。
+- verify_by 要相对会议日期 {meeting_date} 来定，落在它之后 14 天到 24 个月之间；不要相对今天。
 - 只输出 JSON。"""
 
 
@@ -168,7 +170,7 @@ def _trim(compact: dict[str, Any], max_chars: int) -> dict[str, Any]:
 PREDICTION_TOPUP_PROMPT = """上一次输出里的 predictions 少于 3 条。请只补充判断，不要重写其他字段。
 
 只输出一个 JSON 对象，形如 {{"predictions": [{{"claim": "可证伪的判断", "verify_indicator": "看什么数据或文件来验证", "verify_by": "YYYY-MM-DD", "falsified_if": "出现什么情况算这条判断错了", "confidence": "low | medium | high"}}]}}，
-必须写满 3 条，覆盖 3 个月内与 6-12 个月两个时间尺度，verify_by 必须在距今 14 天到 24 个月之间，不要输出代码块标记或解释文字。差分数据如下：
+必须写满 3 条，覆盖 3 个月内与 6-12 个月两个时间尺度，verify_by 必须落在会议日期 {meeting_date} 之后 14 天到 24 个月之间，不要输出代码块标记或解释文字。差分数据如下：
 {body}"""
 
 

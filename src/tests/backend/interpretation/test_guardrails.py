@@ -196,6 +196,50 @@ def test_predictions_require_deadline_and_falsification() -> None:
     assert len(report.rejected_predictions) == 3
 
 
+def test_historical_meeting_anchors_predictions_on_the_meeting_date() -> None:
+    payload = base_payload(
+        predictions=[
+            {
+                "claim": "次年两会前会有一次降准",
+                "verify_indicator": "央行公告",
+                "verify_by": "2019-03-31",
+                "falsified_if": "两会前没有降准",
+                "confidence": "medium",
+            }
+        ]
+    )
+    result, report = apply_guardrails(
+        payload,
+        texts=TEXTS,
+        lexicon=LEXICON,
+        today=TODAY,
+        meeting_date=date(2018, 12, 21),
+    )
+    assert len(result["predictions"]) == 1
+    assert result["guard"]["thresholds"]["prediction_anchor"] == "2018-12-21"
+    assert report.rejected_predictions == []
+
+    far = base_payload(
+        predictions=[
+            {
+                "claim": "两年半后才验证的判断",
+                "verify_indicator": "某指标",
+                "verify_by": "2021-06-30",
+                "falsified_if": "出现 X",
+                "confidence": "low",
+            }
+        ]
+    )
+    _, far_report = apply_guardrails(
+        far,
+        texts=TEXTS,
+        lexicon=LEXICON,
+        today=TODAY,
+        meeting_date=date(2018, 12, 21),
+    )
+    assert far_report.rejected_predictions
+
+
 def test_high_confidence_share_is_capped() -> None:
     sections = [
         {"key": f"s{i}", "title": "t", "text": "文本", "color": "inference", "confidence": "high"}

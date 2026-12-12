@@ -222,7 +222,10 @@ def _top_up_predictions(
     existing = [item for item in payload.get("predictions") or [] if isinstance(item, dict)]
     if len(existing) >= MIN_PREDICTIONS:
         return payload, False
-    prompt = PREDICTION_TOPUP_PROMPT.format(body=build_user_prompt(diff, lexicon, max_chars=max_input_chars))
+    prompt = PREDICTION_TOPUP_PROMPT.format(
+        meeting_date=str((diff.get("meeting") or {}).get("occurred_on") or "会议日期"),
+        body=build_user_prompt(diff, lexicon, max_chars=max_input_chars),
+    )
     try:
         extra = extract_json(client.complete(system_prompt(diff), prompt))
     except LLMError as error:

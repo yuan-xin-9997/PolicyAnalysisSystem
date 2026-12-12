@@ -229,6 +229,7 @@ npm --prefix src/app/frontend run test:e2e
 两类常见的「配了但不成功」：
 
 - **推理型模型返回空内容**：思考 token 计入 `max_tokens`，推理一长就把预算吃光，`content` 为空、`finish_reason=length`。此时日志写「大模型输出被截断」，提高 `POLICY_ANALYSIS_LLM__MAX_OUTPUT_TOKENS`（如 8000）或换非推理模型。这条诊断在 `llm.py` 里，不再笼统报「空内容」。
+- **历史会议没有判断**：判断的可证伪窗口以会议日期为基准（`thresholds.prediction_anchor`），1990 年代的会议也能产出「已到期可回看」的判断；若某场仍无判断，先看任务日志里的「补充可证伪判断失败」，再看护栏 `rejected_predictions` 的拒绝原因（缺证伪条件、时间点过近/过远）。
 - **网关/厂商 120 秒超时**：单篇解读的差分提示词约 3 万字符，慢模型会在网关侧超时，返回 503 并在错误信息里带上游原因（如「所有提供商均不可用（主账号：超时）」）。这类记录状态是 `failed`，不会自动重试；换快模型后手动重跑该篇即可。错误信息里的密钥会被替换成 `***`。
 
 启用模型后，已有「仅脚本差分」（`llm_status=disabled`）的记录会变为可升级：每日扫描按 `interpretation.daily_scan_limit` 逐批补做，也可以用 `POST /api/v1/analysis/politburo/scan`（带 `limit`）或逐篇 `POST /api/v1/analysis/politburo/interpretations` 立即补。补某一系列时可以先用 `?series=cewc` 取清单再逐篇触发。
