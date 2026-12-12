@@ -133,9 +133,7 @@ def test_client_reports_truncated_output_as_length_not_empty() -> None:
             },
         )
 
-    client = ChatClient(
-        "https://api.example.com/v1", "", "m", transport=httpx.MockTransport(handler)
-    )
+    client = ChatClient("https://api.example.com/v1", "", "m", transport=httpx.MockTransport(handler))
     with pytest.raises(LLMError) as error:
         client.complete("s", "u")
     assert "截断" in str(error.value)
