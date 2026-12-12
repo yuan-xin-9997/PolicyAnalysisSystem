@@ -78,7 +78,7 @@ $env:POLICY_ANALYSIS_AUTH__PASSWORD_FILE = Join-Path $PWD 'demo-data/password.tx
 
 ## 会议解读：脚本与大模型怎么分工
 
-「会议解读」把一份通稿拆成两层，先算后读，两层都可以单独核对。目前覆盖两个会议系列：**中共中央政治局会议**（4/7/12 月常规会议与临时会议）和**中央经济工作会议**（每年 12 月，定调次年经济工作）。页面上按系列筛选，两个系列各自只在同系列内选基线——12 月政治局会议和中央经济工作会议都在 12 月，混用会把议程差异读成政策转向。
+「会议解读」把一份通稿拆成两层，先算后读，两层都可以单独核对。目前覆盖两个会议系列：**中共中央政治局会议**（4/7/12 月常规会议与临时会议）和**中央经济工作会议**（每年 12 月，定调次年经济工作）。页面上按系列筛选，筛选由后端执行（`GET /api/v1/analysis/politburo/meetings?series=cewc|politburo`），切换系列只取该系列的会议；两个系列各自只在同系列内选基线——12 月政治局会议和中央经济工作会议都在 12 月，混用会把议程差异读成政策转向。
 
 **脚本层（不依赖大模型）** 负责所有可机械验证的部分：
 
@@ -106,7 +106,7 @@ $env:POLICY_ANALYSIS_AUTH__PASSWORD_FILE = Join-Path $PWD 'demo-data/password.tx
 { "llm": { "base_url": "https://api.example.com/v1", "api_key": "", "model": "", "timeout_seconds": 180 } }
 ```
 
-`base_url` 或 `model` 为空时，解读任务照常运行，只产出脚本层的差分与首次/消失清单，页面会标注「未配置大模型」。若模型服务在内网、而运行环境又设置了全局代理，把 `llm.trust_env` 设为 `false`（或环境变量 `POLICY_ANALYSIS_LLM__TRUST_ENV=false`），否则请求会被代理接走。
+`base_url` 或 `model` 为空时，解读任务照常运行，只产出脚本层的差分与首次/消失清单，页面会标注「未配置大模型」。推理型模型会把思考 token 算进 `max_tokens`，预算偏小时正文为空、`finish_reason=length`，这时把 `llm.max_output_tokens` 调到 8000 左右；模型服务报错时任务日志会带上游返回的原因（密钥自动替换成 `***`），便于区分「没配好」与「厂商额度/超时」。若模型服务在内网、而运行环境又设置了全局代理，把 `llm.trust_env` 设为 `false`（或环境变量 `POLICY_ANALYSIS_LLM__TRUST_ENV=false`），否则请求会被代理接走。
 
 **自动触发**：采集任务成功结束时，系统会找出这次任务真正写入（`stored`/`updated`）的政治局会议或中央经济工作会议，逐篇排队解读；另有一个每日兜底扫描，把仍未被解读的会议补上。只认「这次任务写进去的」，是为了让每日重抓到的重复条目不再重复解读。两者都在 `interpretation` 段可关：
 

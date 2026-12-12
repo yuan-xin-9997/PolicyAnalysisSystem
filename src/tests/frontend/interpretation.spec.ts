@@ -247,8 +247,10 @@ function mockFetch(options: {
     const url = String(input)
     const method = (init?.method || 'GET').toUpperCase()
     if (url.includes('/analysis/politburo/meetings')) {
+      const all = options.meetings ?? [options.interpreted ? interpretedMeeting : meeting]
+      const series = new URL(url, 'http://testserver').searchParams.get('series')
       return jsonResponse({
-        items: options.meetings ?? [options.interpreted ? interpretedMeeting : meeting],
+        items: series ? all.filter((item) => (item as { series: string }).series === series) : all,
       })
     }
     if (url.includes('/predictions/stats')) return jsonResponse(stats)
@@ -342,8 +344,9 @@ describe('会议解读页', () => {
     expect(await screen.findByText('仅脚本差分 · 未使用大模型')).toBeInTheDocument()
   })
 
-  it('可按会议系列筛选，中央经济工作会议单独成组', async () => {
-    vi.stubGlobal('fetch', mockFetch({ interpreted: false, meetings: [meeting, cewcMeeting] }))
+  it('可按会议系列筛选，系列交给后端过滤', async () => {
+    const fetchMock = mockFetch({ interpreted: false, meetings: [meeting, cewcMeeting] })
+    vi.stubGlobal('fetch', fetchMock)
     await renderView()
 
     const select = (await screen.findByLabelText('选择会议', { exact: false })) as HTMLSelectElement
@@ -354,6 +357,10 @@ describe('会议解读页', () => {
     await waitFor(() => expect(select.options.length).toBe(1))
     expect(select.options[0].text).toContain('中央经济工作会议在北京举行')
     expect(select.options[0].text).not.toContain('中共中央政治局')
+    // 切换系列必须重新请求并带上 series 参数，而不是在前端筛全部会议。
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).includes('/meetings?series=cewc')),
+    ).toBe(true)
   })
 
   it('点击解读会创建任务并在完成后刷新结果', async () => {

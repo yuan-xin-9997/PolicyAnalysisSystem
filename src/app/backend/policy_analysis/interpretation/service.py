@@ -58,9 +58,9 @@ class InterpretationService:
         return InterpretationRepository(self._sessions)
 
     # -- read side ---------------------------------------------------------
-    def meeting_options(self) -> list[dict[str, Any]]:
+    def meeting_options(self, series: str | None = None) -> list[dict[str, Any]]:
         with self._sessions() as session:
-            meetings = load_interpretable_meetings(session)
+            meetings = load_interpretable_meetings(session, series=series)
         statuses = self.repository.latest_llm_status_by_policy()
         options: list[dict[str, Any]] = []
         for meeting in reversed(meetings):

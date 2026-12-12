@@ -203,6 +203,34 @@ npm --prefix src/app/frontend run test:e2e
 
 同日原稿提供准确发布时间时，采集保留时、分、秒。十七届一中全会改用温州党建网的完整版公报。已有旧版专题摘要或二十届三中全会午夜时间的部署，可在备份数据库后运行 `.venv/bin/python -m scripts.repair_plenum_archive` 预览，确认后追加 `--apply` 定点修复。
 
+## 会议解读的运行与配置
+
+会议清单接口 `GET /api/v1/analysis/politburo/meetings` 支持 `series` 参数（`politburo` / `cewc`），过滤发生在 SQL 层：不传时返回全部可解读会议，传了就只返回该系列，`series_label` 随之给出中文标签。页面上的系列筛选直接把参数发给后端，不再拉全量再在前端筛。
+
+解读分两层，脚本层永远可用，模型层按配置决定：
+
+- 脚本层：会议定位、基线选择（去年同期 → 同类型上次 → 上一场，且只在同系列内选）、六类逐字差分、首次/消失词、词频矩阵与干扰因素。
+- 模型层：把上面的差分交给 OpenAI 兼容的 `/chat/completions` 接口，要求严格 JSON（分节解读、差异解读、制度翻译、可证伪判断），返回后过三道护栏（引文逐字命中、竞争解释、绝对化用语降级）。
+
+模型配置走 `llm` 段，生产上更推荐用环境变量覆盖（`service.env` 里的 `EnvironmentFile`，不要写进仓库）：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `POLICY_ANALYSIS_LLM__BASE_URL` | OpenAI 兼容根地址，例如内网网关 `http://<gateway>/v1` 或 `https://api.deepseek.com/v1` |
+| `POLICY_ANALYSIS_LLM__API_KEY` | 网关/厂商密钥；填写后系统配置页只显示掩码 |
+| `POLICY_ANALYSIS_LLM__MODEL` | 模型 ID，需与网关 `/v1/models` 返回的 ID 一致 |
+| `POLICY_ANALYSIS_LLM__MAX_OUTPUT_TOKENS` | 输出上限，默认 4096；≤ 8000 通常够一份解读 |
+| `POLICY_ANALYSIS_LLM__TRUST_ENV` | 网关在内网时设为 `false`，避免被全局代理接走 |
+
+改完重启 `policy-analysis.service`，`GET /api/v1/settings/effective` 的 `sources` 会显示 `llm.* = environment`。
+
+两类常见的「配了但不成功」：
+
+- **推理型模型返回空内容**：思考 token 计入 `max_tokens`，推理一长就把预算吃光，`content` 为空、`finish_reason=length`。此时日志写「大模型输出被截断」，提高 `POLICY_ANALYSIS_LLM__MAX_OUTPUT_TOKENS`（如 8000）或换非推理模型。这条诊断在 `llm.py` 里，不再笼统报「空内容」。
+- **网关/厂商 120 秒超时**：单篇解读的差分提示词约 3 万字符，慢模型会在网关侧超时，返回 503 并在错误信息里带上游原因（如「所有提供商均不可用（主账号：超时）」）。这类记录状态是 `failed`，不会自动重试；换快模型后手动重跑该篇即可。错误信息里的密钥会被替换成 `***`。
+
+启用模型后，已有「仅脚本差分」（`llm_status=disabled`）的记录会变为可升级：每日扫描按 `interpretation.daily_scan_limit` 逐批补做，也可以用 `POST /api/v1/analysis/politburo/scan`（带 `limit`）或逐篇 `POST /api/v1/analysis/politburo/interpretations` 立即补。补某一系列时可以先用 `?series=cewc` 取清单再逐篇触发。
+
 ## 政策采集后端
 
 ### 正文编码与存量盘点

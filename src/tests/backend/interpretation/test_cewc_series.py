@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from fastapi.testclient import TestClient
 from policy_analysis.analysis.vocabulary import load_lexicon
 from policy_analysis.core.settings import LLMSettings
 from policy_analysis.interpretation.differ import build_diff
@@ -258,3 +259,38 @@ def test_collection_auto_enqueue_covers_cewc(
     task_ids = service.enqueue_for_task(crawl_task_id, limit=5)
 
     assert len(task_ids) == 1
+
+
+def test_load_interpretable_meetings_filters_by_series(
+    cewc_policies: dict[str, int], database_sessions: sessionmaker[Session]
+) -> None:
+    with database_sessions() as session:
+        cewc_only = load_interpretable_meetings(session, series=CEWC_SERIES)
+        politburo_only = load_interpretable_meetings(session, series=POLITBURO_SERIES)
+        everything = load_interpretable_meetings(session)
+
+    assert cewc_only and all(meeting.series == CEWC_SERIES for meeting in cewc_only)
+    assert politburo_only and all(meeting.series == POLITBURO_SERIES for meeting in politburo_only)
+    # 过滤在 SQL 里做，两个系列之和必须等于不过滤的结果，不能多也不能少。
+    assert {m.policy_id for m in cewc_only} | {m.policy_id for m in politburo_only} == {
+        m.policy_id for m in everything
+    }
+    assert len(cewc_only) + len(politburo_only) == len(everything)
+
+
+def test_meetings_endpoint_scopes_the_list_by_series(
+    cewc_policies: dict[str, int], admin_client: TestClient
+) -> None:
+    def items(**params: str) -> list[dict]:
+        response = admin_client.get("/api/v1/analysis/politburo/meetings", params=params)
+        assert response.status_code == 200
+        return response.json()["items"]
+
+    everything = items()
+    cewc_items = items(series="cewc")
+    politburo_items = items(series="politburo")
+
+    assert {item["series"] for item in cewc_items} == {"cewc"}
+    assert {item["series"] for item in politburo_items} == {"politburo"}
+    assert len(cewc_items) + len(politburo_items) == len(everything)
+    assert len(cewc_items) < len(everything)

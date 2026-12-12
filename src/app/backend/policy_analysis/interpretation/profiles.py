@@ -224,18 +224,34 @@ def _is_cewc_communique(meeting: MeetingRecord) -> bool:
     return not any(marker in meeting.title for marker in CEWC_SECONDARY_TITLE_MARKERS)
 
 
-def load_interpretable_meetings(session: Session) -> list[MeetingRecord]:
+def load_interpretable_meetings(session: Session, series: str | None = None) -> list[MeetingRecord]:
+    """Load interpretable meeting records, optionally limited to one series.
+
+    ``series`` filters in SQL rather than in Python so the meetings endpoint can
+    serve a single series without walking every collected meeting.
+    """
+
+    conditions = [
+        or_(
+            PolicyCategory.code == POLITBURO_CATEGORY_CODE,
+            PolicyCategory.code == CEWC_CATEGORY_CODE,
+            PolicyCategory.name == CEWC_CATEGORY_NAME,
+        ),
+        Policy.merged_into_policy_id.is_(None),
+    ]
+    if series == POLITBURO_SERIES:
+        conditions.append(PolicyCategory.code == POLITBURO_CATEGORY_CODE)
+    elif series == CEWC_SERIES:
+        conditions.append(
+            or_(
+                PolicyCategory.code == CEWC_CATEGORY_CODE,
+                PolicyCategory.name == CEWC_CATEGORY_NAME,
+            )
+        )
     rows = session.execute(
         select(Policy, PolicyCategory)
         .join(PolicyCategory, PolicyCategory.id == Policy.category_id)
-        .where(
-            or_(
-                PolicyCategory.code == POLITBURO_CATEGORY_CODE,
-                PolicyCategory.code == CEWC_CATEGORY_CODE,
-                PolicyCategory.name == CEWC_CATEGORY_NAME,
-            ),
-            Policy.merged_into_policy_id.is_(None),
-        )
+        .where(*conditions)
         .order_by(Policy.occurred_on, Policy.published_at)
     ).all()
     meetings: list[MeetingRecord] = []

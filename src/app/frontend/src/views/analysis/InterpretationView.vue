@@ -84,7 +84,8 @@ const structureRows = computed(() => {
 async function loadMeetings(): Promise<void> {
   loadingMeetings.value = true
   try {
-    const data = await apiRequest<PolitburoMeetingOptionList>('/analysis/politburo/meetings')
+    const seriesQuery = seriesFilter.value === 'all' ? '' : `?series=${seriesFilter.value}`
+    const data = await apiRequest<PolitburoMeetingOptionList>(`/analysis/politburo/meetings${seriesQuery}`)
     meetings.value = data.items
     if (selected.value === null && data.items.length > 0) selected.value = data.items[0].policy_id
   } catch (cause) {
@@ -126,6 +127,8 @@ async function onSelect(): Promise<void> {
 }
 
 watch(seriesFilter, async () => {
+  // 系列筛选由后端执行（?series=），切换后重新取列表，避免把全部会议拉到前端再筛。
+  await loadMeetings()
   if (selected.value !== null && filteredMeetings.value.some((meeting) => meeting.policy_id === selected.value)) {
     return
   }

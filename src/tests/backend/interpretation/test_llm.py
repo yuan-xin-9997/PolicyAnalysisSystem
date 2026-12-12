@@ -101,6 +101,47 @@ def test_client_surfaces_http_errors_without_leaking_secrets() -> None:
     assert "super-secret" not in str(error.value)
 
 
+def test_client_keeps_provider_error_detail_but_redacts_the_key() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            503,
+            json={"error": {"message": "所有提供商均不可用（主账号：超时）", "key": "super-secret"}},
+        )
+
+    client = ChatClient(
+        "https://api.example.com/v1", "super-secret", "m", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(LLMError) as error:
+        client.complete("s", "u")
+    message = str(error.value)
+    assert "503" in message
+    assert "所有提供商均不可用" in message
+    assert "super-secret" not in message
+    assert "***" in message
+
+
+def test_client_reports_truncated_output_as_length_not_empty() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": ""}, "finish_reason": "length"},
+                ]
+            },
+        )
+
+    client = ChatClient(
+        "https://api.example.com/v1", "", "m", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(LLMError) as error:
+        client.complete("s", "u")
+    assert "截断" in str(error.value)
+    assert "max_output_tokens" in str(error.value)
+
+
 def test_interpret_repairs_once_when_first_reply_is_not_json() -> None:
     replies = iter(["这不是 JSON", json.dumps(VALID, ensure_ascii=False)])
 

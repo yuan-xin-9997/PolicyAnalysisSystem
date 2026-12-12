@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
@@ -49,10 +49,11 @@ def _submit(request: Request) -> None:
 
 @router.get("/meetings", response_model=MeetingOptionList)
 def list_meetings(
+    series: Annotated[Literal["politburo", "cewc"] | None, Query()] = None,
     _user: PublicUser = Depends(require_analysis_page),
     service: InterpretationService = Depends(get_service),
 ) -> MeetingOptionList:
-    return MeetingOptionList(items=service.meeting_options())
+    return MeetingOptionList(items=service.meeting_options(series=series))
 
 
 @router.get("/interpretations", response_model=InterpretationSummaryList)

@@ -80,15 +80,44 @@ class ChatClient:
         except httpx.HTTPError as error:
             raise LLMError(f"调用大模型失败：{type(error).__name__}") from None
         if response.status_code >= 400:
-            raise LLMError(f"大模型返回 HTTP {response.status_code}")
+            raise LLMError(f"大模型返回 HTTP {response.status_code}{_error_detail(response, self._api_key)}")
         try:
             data = response.json()
-            content = data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError):
             raise LLMError("大模型响应不是预期的 chat completion 结构") from None
         if not isinstance(content, str) or not content.strip():
+            if _finish_reason(choice) == "length":
+                raise LLMError(
+                    "大模型输出被截断（推理型模型会先用思考 token 占满预算），"
+                    "请提高 llm.max_output_tokens 或换用非推理模型"
+                )
             raise LLMError("大模型返回了空内容")
         return content
+
+
+def _finish_reason(choice: Any) -> str | None:
+    reason = choice.get("finish_reason") if isinstance(choice, dict) else None
+    return reason if isinstance(reason, str) else None
+
+
+def _error_detail(response: httpx.Response, api_key: str) -> str:
+    """Append a short, key-redacted excerpt of the error body to the message.
+
+    Providers answer 4xx/5xx with a JSON explanation (wrong model, quota,
+    upstream timeout); keeping it out of the message made a gateway timeout
+    look like a generic 503 in the task log.
+    """
+    try:
+        text = " ".join(response.text.split())
+    except Exception:  # noqa: BLE001 - a broken body must not mask the status
+        return ""
+    if not text:
+        return ""
+    if api_key:
+        text = text.replace(api_key, "***")
+    return f"：{text[:200]}"
 
 
 def _endpoint(base_url: str) -> str:

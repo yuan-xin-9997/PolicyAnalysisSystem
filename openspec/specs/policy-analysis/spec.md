@@ -192,6 +192,52 @@
 - **WHEN** 报告展示独有关键词
 - **THEN** 文案称为独有关键词，不暗示另一篇政策没有相关条款
 
+### Requirement: 会议解读的系列归属与服务端筛选
+
+系统 SHALL 把可解读通稿区分为「中共中央政治局会议」与「中央经济工作会议」两个系列，并 SHALL 在会议清单接口上提供 `series` 过滤参数（取值 `politburo`、`cewc`）。过滤 SHALL 在数据库查询层完成：不传 `series` 时返回全部可解读会议，传了就只返回该系列，响应中每项 SHALL 带 `series` 与 `series_label`。前端切换系列 SHALL 重新请求后端，不得以拉取全量再本地筛选作为唯一手段。
+
+基线选择 SHALL 只在同系列内进行（去年同期 → 同类型上次 → 上一场），中央政治局会议与中央经济工作会议不得互为基线。
+
+#### Scenario: 按中央经济工作会议筛选
+
+- **WHEN** 调用方请求 `GET /api/v1/analysis/politburo/meetings?series=cewc`
+- **THEN** 系统只返回中央经济工作会议通稿，`series_label` 为「中央经济工作会议」
+- **AND** 与不传参数时的总数相比，两个系列各自返回的条数之和等于全量条数，且集合互不重叠
+
+#### Scenario: 非法系列取值
+
+- **WHEN** 调用方传入 `series` 之外的取值（如 `series=unknown`）
+- **THEN** 系统按参数校验失败拒绝请求，不返回未过滤的全量清单
+
+#### Scenario: 前端切换系列
+
+- **WHEN** 用户在会议解读页面把系列从「全部」切到「中央经济工作会议」
+- **THEN** 页面重新请求带 `series=cewc` 的接口并只展示该系列会议，自动选中该系列最近一场
+
+### Requirement: 大模型解读、降级与失败可诊断
+
+系统 SHALL 在配置了 `llm.base_url` 与 `llm.model` 时调用 OpenAI 兼容的 `/chat/completions` 接口，仅以脚本层差分作为输入，输出严格 JSON（分节解读、差异解读、制度翻译、可证伪判断）。未配置模型时系统 SHALL 照常产出脚本层差分，并把记录标注为「仅脚本差分」（`llm_status=disabled`），不得伪装成已解读。
+
+模型返回非 2xx 时，任务日志 SHALL 记录状态码与一段上游错误正文，且 SHALL 把密钥替换为掩码；模型返回空正文且 `finish_reason=length` 时，SHALL 明确提示输出被截断并建议提高输出上限。配置模型后，已有「仅脚本差分」记录 SHALL 变为可升级并由每日扫描按上限逐批补做；`llm_status=failed` 的记录 SHALL NOT 自动重试。
+
+#### Scenario: 启用模型后补做
+
+- **WHEN** 运维在 `service.env` 配置 `POLICY_ANALYSIS_LLM__BASE_URL`、`__API_KEY`、`__MODEL` 后重启服务
+- **THEN** `GET /api/v1/settings/effective` 的 `sources` 显示 `llm.*` 来自 `environment`
+- **AND** 重新触发的解读任务写入 `llm_status=succeeded`、带质量护栏结果与可证伪判断
+
+#### Scenario: 推理型模型吃满输出预算
+
+- **WHEN** 模型把全部 `max_tokens` 用于思考、正文为空且 `finish_reason=length`
+- **THEN** 任务日志记录「大模型输出被截断」并提示提高 `llm.max_output_tokens` 或更换非推理模型
+- **AND** 脚本层差分结果仍被保存，记录状态为 `failed` 且不自动重试
+
+#### Scenario: 上游超时或额度不足
+
+- **WHEN** 网关或厂商返回 503/429 等错误
+- **THEN** 任务日志包含状态码与上游原因摘要，密钥不出现在日志中
+- **AND** 该篇记录保持 `failed`，其余会议照常继续
+
 ### Requirement: 独立离线演示
 系统 SHALL 提供 `python -m policy_analysis.demo --data-dir <目录>`，将三份原创 MIT 授权虚构正文初始化到指定独立数据库，并准备独立密码文件；重复执行 SHALL 幂等且不重置现有账号，命令不得输出口令。
 
